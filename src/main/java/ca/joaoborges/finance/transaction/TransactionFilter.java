@@ -21,7 +21,8 @@ public record TransactionFilter(
         List<Long> merchantIds,
         List<Long> categoryIds,
         List<String> tags,
-        Boolean review) {
+        Boolean review,
+        Boolean excluded) {
 
     public Specification<Transaction> toSpecification() {
         final List<Specification<Transaction>> specs = new ArrayList<>();
@@ -46,6 +47,9 @@ public record TransactionFilter(
         }
         if (review != null) {
             specs.add(TransactionSpecs.needsReview(review));
+        }
+        if (excluded != null) {
+            specs.add(TransactionSpecs.excludedFromBudget(excluded));
         }
         return specs.stream().reduce(Specification::and).orElse(null);
     }

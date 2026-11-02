@@ -255,6 +255,7 @@ export interface TransactionFilters {
     categoryIds?: number[];
     tags?: string[];
     review?: boolean;
+    excluded?: boolean;
 }
 
 function queryString(filters: TransactionFilters): string {
@@ -279,6 +280,9 @@ function queryString(filters: TransactionFilters): string {
     }
     if (filters.review !== undefined) {
         params.set("review", String(filters.review));
+    }
+    if (filters.excluded !== undefined) {
+        params.set("excluded", String(filters.excluded));
     }
     const qs = params.toString();
     return qs ? `?${qs}` : "";
@@ -380,6 +384,7 @@ export interface SavedFilter {
     categoryIds?: number[] | null;
     tags?: string[] | null;
     review?: boolean | null;
+    excluded?: boolean | null;
 }
 
 export const savedFiltersApi = {

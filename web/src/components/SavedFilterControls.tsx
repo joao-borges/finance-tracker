@@ -25,6 +25,7 @@ function toFilters(filter: SavedFilter): TransactionFilters {
         categoryIds: filter.categoryIds ?? undefined,
         tags: filter.tags ?? undefined,
         review: filter.review ?? undefined,
+        excluded: filter.excluded ?? undefined,
     };
 }
 
@@ -51,6 +52,7 @@ export default function SavedFilterControls({ filters, loadedId, loadedName, set
             categoryIds: filters.categoryIds ?? [],
             tags: filters.tags ?? [],
             review: filters.review ?? null,
+            excluded: filters.excluded ?? null,
         };
         try {
             const result = id === undefined ? await savedFiltersApi.create(body) : await savedFiltersApi.update(id, body);

@@ -66,4 +66,6 @@ public class SavedFilter {
 
     private Boolean review;
 
+    private Boolean excluded;
+
 }

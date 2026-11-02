@@ -36,12 +36,16 @@ function activeCount(filters: TransactionFilters): number {
     if (filters.review !== undefined) {
         count += 1;
     }
+    if (filters.excluded !== undefined) {
+        count += 1;
+    }
     return count;
 }
 
 export default function TransactionFilterBar({ filters, accounts, merchants, categories, tagOptions, onChange, onClear }: Props) {
     const [open, setOpen] = useState(false);
     const reviewValue = filters.review === undefined ? "all" : filters.review ? "needs" : "reviewed";
+    const excludedValue = filters.excluded === undefined ? "all" : filters.excluded ? "excluded" : "included";
     const range: [dayjs.Dayjs, dayjs.Dayjs] | undefined =
         filters.from && filters.to ? [dayjs(filters.from), dayjs(filters.to)] : undefined;
     const active = activeCount(filters);
@@ -124,6 +128,16 @@ export default function TransactionFilterBar({ filters, accounts, merchants, cat
                         { label: "All", value: "all" },
                         { label: "Needs review", value: "needs" },
                         { label: "Reviewed", value: "reviewed" },
+                    ]}
+                />
+                <Select
+                    className={styles.control}
+                    value={excludedValue}
+                    onChange={(value: string) => onChange({ excluded: value === "all" ? undefined : value === "excluded" })}
+                    options={[
+                        { label: "Excluded: any", value: "all" },
+                        { label: "Excluded", value: "excluded" },
+                        { label: "Not excluded", value: "included" },
                     ]}
                 />
                 <Button className={styles.control} onClick={onClear}>

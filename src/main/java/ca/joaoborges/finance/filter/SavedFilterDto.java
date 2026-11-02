@@ -15,5 +15,6 @@ public record SavedFilterDto(
         List<Long> merchantIds,
         List<Long> categoryIds,
         List<String> tags,
-        Boolean review) {
+        Boolean review,
+        Boolean excluded) {
 }

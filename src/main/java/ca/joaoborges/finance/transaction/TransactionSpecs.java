@@ -54,6 +54,10 @@ public final class TransactionSpecs {
         return (root, query, cb) -> cb.equal(root.get("needsReview"), review);
     }
 
+    public static Specification<Transaction> excludedFromBudget(final boolean excluded) {
+        return (root, query, cb) -> cb.equal(root.get("excludedFromBudget"), excluded);
+    }
+
     private TransactionSpecs() {
     }
 
