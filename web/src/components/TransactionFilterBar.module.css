@@ -3,17 +3,29 @@
 }
 
 /*
- * Auto-fitting grid: on wide viewports the controls sit side by side and share
- * the leftover width; as the viewport narrows they reflow into fewer columns
- * while each control stays full-width in its cell. This replaces an antd
- * <Space wrap>, which let fixed-min-width controls pile up into an unusable
- * ragged stack on phones.
+ * The filter fields form an auto-fitting grid that takes the row's width; the
+ * Clear button sits beside it at its natural width instead of claiming a whole
+ * grid cell. As the viewport narrows the fields reflow into fewer columns while
+ * each stays full-width in its cell. This replaces an antd <Space wrap>, which
+ * let fixed-min-width controls pile up into an unusable ragged stack on phones.
  */
 .controls {
+    display: flex;
+    gap: 8px;
+    align-items: flex-start;
+}
+
+.fields {
+    flex: 1;
+    min-width: 0;
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
     gap: 8px;
     align-items: center;
+}
+
+.clear {
+    flex: none;
 }
 
 .control {
@@ -36,10 +48,15 @@
 
     .controls {
         display: none;
-        grid-template-columns: 1fr;
+        flex-direction: column;
+        align-items: stretch;
     }
 
     .controls[data-open="true"] {
-        display: grid;
+        display: flex;
+    }
+
+    .fields {
+        grid-template-columns: 1fr;
     }
 }
