@@ -3,7 +3,7 @@ import { Box, IconButton, Tooltip, Typography } from "@mui/material";
 import ChevronLeftIcon from "@mui/icons-material/ChevronLeft";
 import ChevronRightIcon from "@mui/icons-material/ChevronRight";
 import PictureAsPdfIcon from "@mui/icons-material/PictureAsPdf";
-import ContentCopyIcon from "@mui/icons-material/ContentCopy";
+import BookmarkAddIcon from "@mui/icons-material/BookmarkAdd";
 import TrendingDownIcon from "@mui/icons-material/TrendingDown";
 import PlaylistAddIcon from "@mui/icons-material/PlaylistAdd";
 import OneTimeCategoryModal from "../components/OneTimeCategoryModal";
@@ -11,6 +11,7 @@ import DeleteSweepIcon from "@mui/icons-material/DeleteSweep";
 import { App as AntApp } from "antd";
 import dayjs from "dayjs";
 import BudgetSection from "../components/BudgetSection";
+import BudgetCopyMenu from "../components/BudgetCopyMenu";
 import BudgetCategoryModal from "../components/BudgetCategoryModal";
 import {
     budgetsApi,
@@ -20,6 +21,7 @@ import {
     merchantsApi,
     type BudgetLine,
     type BudgetSummary,
+    type BudgetTemplateInfo,
     type Category,
     type Merchant,
 } from "../lib/api";
@@ -54,6 +56,7 @@ export default function BudgetPage() {
     const [drillLine, setDrillLine] = useState<BudgetLine | null>(null);
     const [oneTimeOpen, setOneTimeOpen] = useState(false);
     const [groups, setGroups] = useState<CategoryGroup[]>([]);
+    const [template, setTemplate] = useState<BudgetTemplateInfo | null>(null);
     const [shownHidden, setShownHidden] = useState<Record<string, boolean>>({});
     const dirty = useRef<Map<number, number | null>>(new Map());
 
@@ -89,6 +92,7 @@ export default function BudgetPage() {
         categoriesApi.list().then(setCategories).catch(() => setCategories([]));
         categoryGroupsApi.list().then(setGroups).catch(() => setGroups([]));
         merchantsApi.list().then(setMerchants).catch(() => setMerchants([]));
+        budgetsApi.template().then(setTemplate).catch(() => setTemplate(null));
     }, []);
 
     useEffect(() => {
@@ -133,6 +137,15 @@ export default function BudgetPage() {
         }
     };
 
+    const saveTemplate = async () => {
+        try {
+            setTemplate(await budgetsApi.saveTemplate(month));
+            message.success(`Saved ${dayjs(`${month}-01`).format("MMMM YYYY")} as the budget template`);
+        } catch (error: unknown) {
+            message.error(errorText(error));
+        }
+    };
+
     const shiftMonth = (delta: number) => setMonth(dayjs(`${month}-01`).add(delta, "month").format("YYYY-MM"));
 
     // Persist the group's collapsed state server-side so it loads the same everywhere.
@@ -170,13 +183,18 @@ export default function BudgetPage() {
                             <PictureAsPdfIcon />
                         </IconButton>
                     </Tooltip>
+                    <Tooltip title="Save this month as the budget template">
+                        <IconButton onClick={saveTemplate} aria-label="save as budget template">
+                            <BookmarkAddIcon />
+                        </IconButton>
+                    </Tooltip>
                     {!isPast && (
                         <>
-                            <Tooltip title="Copy from previous month">
-                                <IconButton onClick={() => runAction(() => budgetsApi.copyPrevious(month, true))} aria-label="copy from previous month">
-                                    <ContentCopyIcon />
-                                </IconButton>
-                            </Tooltip>
+                            <BudgetCopyMenu
+                                template={template}
+                                onCopyPrevious={() => runAction(() => budgetsApi.copyPrevious(month, true))}
+                                onCopyTemplate={() => runAction(() => budgetsApi.copyTemplate(month, true))}
+                            />
                             <Tooltip title="Add a one-time budget line for this month only">
                                 <IconButton onClick={() => setOneTimeOpen(true)} aria-label="add one-time budget line">
                                     <PlaylistAddIcon />

@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+
+    <!-- The budget template: one planned amount per category, captured from a
+         chosen month and copied into any editable month on demand. A single
+         template, so source_month is the same on every row. -->
+    <changeSet id="028-budget-template" author="joao">
+        <createTable tableName="budget_template_entries">
+            <column name="id" type="bigint" autoIncrement="true">
+                <constraints primaryKey="true" nullable="false"/>
+            </column>
+            <column name="category_id" type="bigint">
+                <constraints nullable="false" unique="true" uniqueConstraintName="uq_budget_template_category"
+                             foreignKeyName="fk_budget_template_category" references="categories(id)"/>
+            </column>
+            <column name="planned_amount" type="numeric(19, 4)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="source_month" type="varchar(7)">
+                <constraints nullable="false"/>
+            </column>
+        </createTable>
+    </changeSet>
+
+</databaseChangeLog>

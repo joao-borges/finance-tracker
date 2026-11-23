@@ -437,6 +437,11 @@ export interface BudgetEntry {
     plannedAmount: number | null;
 }
 
+export interface BudgetTemplateInfo {
+    sourceMonth: string | null;
+    categories: number;
+}
+
 const hiddenQuery = (includeHidden: boolean) => (includeHidden ? "?includeHidden=true" : "");
 
 export const budgetsApi = {
@@ -448,6 +453,10 @@ export const budgetsApi = {
         http<BudgetSummary>("DELETE", `/api/budgets/${month}${hiddenQuery(includeHidden)}`),
     copyPrevious: (month: string, includeHidden = false) =>
         http<BudgetSummary>("POST", `/api/budgets/${month}/copy-previous${hiddenQuery(includeHidden)}`),
+    copyTemplate: (month: string, includeHidden = false) =>
+        http<BudgetSummary>("POST", `/api/budgets/${month}/copy-template${hiddenQuery(includeHidden)}`),
+    template: () => http<BudgetTemplateInfo>("GET", "/api/budgets/template"),
+    saveTemplate: (month: string) => http<BudgetTemplateInfo>("POST", `/api/budgets/${month}/save-template`),
     pullPreviousShortfall: (month: string, includeHidden = false) =>
         http<BudgetSummary>("POST", `/api/budgets/${month}/pull-previous-shortfall${hiddenQuery(includeHidden)}`),
     addOneTimeCategory: (

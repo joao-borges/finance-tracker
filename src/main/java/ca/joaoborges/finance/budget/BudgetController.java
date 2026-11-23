@@ -50,6 +50,25 @@ public class BudgetController {
         return budgetService.copyFromPrevious(month, includeHidden);
     }
 
+    /** Replace this month's plan with the saved budget template. */
+    @PostMapping("/{month}/copy-template")
+    public BudgetSummary copyTemplate(@PathVariable final String month,
+                                      @RequestParam(defaultValue = "false") final boolean includeHidden) {
+        return budgetService.copyFromTemplate(month, includeHidden);
+    }
+
+    /** What the saved budget template holds (source month null when none). */
+    @GetMapping("/template")
+    public BudgetTemplateInfo template() {
+        return budgetService.templateInfo();
+    }
+
+    /** Save this month's plan as the budget template, replacing the previous template. */
+    @PostMapping("/{month}/save-template")
+    public BudgetTemplateInfo saveTemplate(@PathVariable final String month) {
+        return budgetService.saveAsTemplate(month);
+    }
+
     /** A one-off budget line for this month only — name, group, and planned amount. */
     public record OneTimeCategoryRequest(String name, Long groupId, java.math.BigDecimal plannedAmount, String icon) {
     }

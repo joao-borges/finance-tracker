@@ -36,6 +36,7 @@ public class BudgetService {
     private final CategoryRepository categoryRepository;
     private final ca.joaoborges.finance.category.CategoryGroupRepository categoryGroupRepository;
     private final TransactionRepository transactionRepository;
+    private final BudgetTemplateEntryRepository budgetTemplateEntryRepository;
 
     private record GroupAccumulator(String name, boolean collapsed, List<BudgetSummary.BudgetLine> lines) {
     }
@@ -160,11 +161,74 @@ public class BudgetService {
     @Transactional
     public BudgetSummary copyFromPrevious(final String month, final boolean includeHidden) {
         final YearMonth ym = requireEditable(month);
-        final List<Budget> sources = budgetRepository.findByMonth(ym.minusMonths(1).toString());
+        final Map<Category, BigDecimal> plan = new LinkedHashMap<>();
+        budgetRepository.findByMonth(ym.minusMonths(1).toString())
+                .forEach(source -> plan.put(source.getCategory(), source.getPlannedAmount()));
+        replacePlan(month, plan);
+        return summary(month, includeHidden);
+    }
+
+    /** What the saved template holds; {@code sourceMonth} is null when none was saved. */
+    @Transactional(readOnly = true)
+    public BudgetTemplateInfo templateInfo() {
+        final List<BudgetTemplateEntry> entries = budgetTemplateEntryRepository.findAll();
+        return BudgetTemplateInfo.builder()
+                .sourceMonth(entries.isEmpty() ? null : entries.getFirst().getSourceMonth())
+                .categories(entries.size())
+                .build();
+    }
+
+    /**
+     * Make {@code month}'s plan the budget template, replacing any earlier one.
+     * Any month may be saved, past ones included. One-time categories and the
+     * carried-shortfall adjustment are left out: both belong to their own month
+     * and would be wrong in every other.
+     */
+    @Transactional
+    public BudgetTemplateInfo saveAsTemplate(final String month) {
+        parseMonth(month);
+        final List<Budget> sources = budgetRepository.findByMonth(month).stream()
+                .filter(budget -> isTemplatable(budget.getCategory()))
+                .toList();
+        if (sources.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Nothing is planned for " + month);
+        }
+        budgetTemplateEntryRepository.deleteAllInBatch();
+        budgetTemplateEntryRepository.saveAll(sources.stream()
+                .map(budget -> BudgetTemplateEntry.builder()
+                        .category(budget.getCategory())
+                        .plannedAmount(budget.getPlannedAmount())
+                        .sourceMonth(month)
+                        .build())
+                .toList());
+        return templateInfo();
+    }
+
+    /** Replace this month's planned amounts with the template's. */
+    @Transactional
+    public BudgetSummary copyFromTemplate(final String month, final boolean includeHidden) {
+        requireEditable(month);
+        final List<BudgetTemplateEntry> entries = budgetTemplateEntryRepository.findAll();
+        if (entries.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "No budget template has been saved");
+        }
+        final Map<Category, BigDecimal> plan = new LinkedHashMap<>();
+        entries.stream()
+                .filter(entry -> !entry.getCategory().isArchived())
+                .forEach(entry -> plan.put(entry.getCategory(), entry.getPlannedAmount()));
+        replacePlan(month, plan);
+        return summary(month, includeHidden);
+    }
+
+    private boolean isTemplatable(final Category category) {
+        return category.getOneTimeMonth() == null && !ADJUSTMENT_CATEGORY.equals(category.getName());
+    }
+
+    /** Swap the month's whole plan for {@code plan}, unhiding any category that gains an amount. */
+    private void replacePlan(final String month, final Map<Category, BigDecimal> plan) {
         budgetRepository.deleteAll(budgetRepository.findByMonth(month));
         budgetRepository.flush();
-        for (final Budget source : sources) {
-            final Category category = source.getCategory();
+        plan.forEach((category, amount) -> {
             if (category.isHidden()) {
                 category.setHidden(false);
                 categoryRepository.save(category);
@@ -172,10 +236,9 @@ public class BudgetService {
             budgetRepository.save(Budget.builder()
                     .month(month)
                     .category(category)
-                    .plannedAmount(source.getPlannedAmount())
+                    .plannedAmount(amount)
                     .build());
-        }
-        return summary(month, includeHidden);
+        });
     }
 
     /**
