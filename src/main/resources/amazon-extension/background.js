@@ -1,8 +1,10 @@
-// Service worker. On a sync request from the app (via bridge.js) it opens —
-// or reuses — an Amazon tab, injects scraper.js there so requests carry the
-// user's own Amazon session, and hands the parsed orders back to the app.
-// Nothing is stored or sent anywhere else: the app's page posts the result to
-// its own API.
+// Service worker. On a sync request from the app (via bridge.js) it always
+// opens its own background Amazon tab, injects scraper.js there so requests
+// carry the user's own Amazon session, hands the parsed orders back to the app,
+// and closes the tab afterwards. It never reuses a tab the user already has
+// open: such a tab may be a page Chrome won't let the extension script (for
+// example a customer-service chat). Nothing is stored or sent anywhere else:
+// the app's page posts the result to its own API.
 
 const MARKETPLACES = {
     "www.amazon.ca": "CAD",
@@ -62,15 +64,10 @@ async function sync({ marketplace, since, settled }, report) {
         throw new Error("A start date (YYYY-MM-DD) is required");
     }
     const origin = `https://${marketplace}`;
-    const [existing] = await chrome.tabs.query({ url: `${origin}/*` });
-    let tab = existing;
-    let created = false;
-    if (!tab) {
-        report(`Opening ${marketplace} in a background tab…`);
-        tab = await chrome.tabs.create({ url: `${origin}/gp/css/order-history`, active: false });
-        created = true;
-        await waitForLoad(tab.id);
-    }
+    report(`Opening ${marketplace} in a background tab…`);
+    const tab = await chrome.tabs.create({ url: `${origin}/gp/css/order-history`, active: false });
+    let created = true;
+    await waitForLoad(tab.id);
     reporters.set(tab.id, report);
     try {
         await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ["scraper.js"] });
