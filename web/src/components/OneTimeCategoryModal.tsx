@@ -9,6 +9,7 @@ interface Props {
     open: boolean;
     month: string;
     groups: CategoryGroup[];
+    unlocked?: boolean;
     onClose: () => void;
     onCreated: () => void;
 }
@@ -18,7 +19,7 @@ interface Props {
  * category it creates belongs to this month alone: it never shows in another
  * month's budget, and never in the Categories page.
  */
-export default function OneTimeCategoryModal({ open, month, groups, onClose, onCreated }: Props) {
+export default function OneTimeCategoryModal({ open, month, groups, unlocked = false, onClose, onCreated }: Props) {
     const { message } = AntApp.useApp();
     const [name, setName] = useState("");
     const [groupId, setGroupId] = useState<number | undefined>(undefined);
@@ -50,6 +51,7 @@ export default function OneTimeCategoryModal({ open, month, groups, onClose, onC
                 month,
                 { name: name.trim(), groupId: groupId ?? null, plannedAmount: amount, icon: icon.trim() || null },
                 true,
+                unlocked,
             );
             message.success("One-time line added");
             onCreated();

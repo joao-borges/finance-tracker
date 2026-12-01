@@ -34,27 +34,31 @@ public class BudgetController {
     /** Bulk-set planned amounts for the month; returns the recomputed summary. */
     @PutMapping("/{month}")
     public BudgetSummary setPlanned(@PathVariable final String month, @RequestBody final List<BudgetEntry> entries,
-                                    @RequestParam(defaultValue = "false") final boolean includeHidden) {
-        return budgetService.setBudgets(month, entries, includeHidden);
+                                    @RequestParam(defaultValue = "false") final boolean includeHidden,
+                                    @RequestParam(defaultValue = "false") final boolean unlocked) {
+        return budgetService.setBudgets(month, entries, includeHidden, unlocked);
     }
 
     @DeleteMapping("/{month}")
     public BudgetSummary clear(@PathVariable final String month,
-                              @RequestParam(defaultValue = "false") final boolean includeHidden) {
-        return budgetService.clear(month, includeHidden);
+                              @RequestParam(defaultValue = "false") final boolean includeHidden,
+                               @RequestParam(defaultValue = "false") final boolean unlocked) {
+        return budgetService.clear(month, includeHidden, unlocked);
     }
 
     @PostMapping("/{month}/copy-previous")
     public BudgetSummary copyPrevious(@PathVariable final String month,
-                                      @RequestParam(defaultValue = "false") final boolean includeHidden) {
-        return budgetService.copyFromPrevious(month, includeHidden);
+                                      @RequestParam(defaultValue = "false") final boolean includeHidden,
+                                      @RequestParam(defaultValue = "false") final boolean unlocked) {
+        return budgetService.copyFromPrevious(month, includeHidden, unlocked);
     }
 
     /** Replace this month's plan with the saved budget template. */
     @PostMapping("/{month}/copy-template")
     public BudgetSummary copyTemplate(@PathVariable final String month,
-                                      @RequestParam(defaultValue = "false") final boolean includeHidden) {
-        return budgetService.copyFromTemplate(month, includeHidden);
+                                      @RequestParam(defaultValue = "false") final boolean includeHidden,
+                                      @RequestParam(defaultValue = "false") final boolean unlocked) {
+        return budgetService.copyFromTemplate(month, includeHidden, unlocked);
     }
 
     /** What the saved budget template holds (source month null when none). */
@@ -77,15 +81,17 @@ public class BudgetController {
     @PostMapping("/{month}/one-time-category")
     public BudgetSummary addOneTimeCategory(@PathVariable final String month,
                                             @RequestBody final OneTimeCategoryRequest request,
-                                            @RequestParam(name = "includeHidden", defaultValue = "false") final boolean includeHidden) {
-        return budgetService.addOneTimeCategory(month, request, includeHidden);
+                                            @RequestParam(name = "includeHidden", defaultValue = "false") final boolean includeHidden,
+                                            @RequestParam(defaultValue = "false") final boolean unlocked) {
+        return budgetService.addOneTimeCategory(month, request, includeHidden, unlocked);
     }
 
     /** Carry the previous month's planned shortfall into this month as an adjustment line. */
     @PostMapping("/{month}/pull-previous-shortfall")
     public BudgetSummary pullPreviousShortfall(@PathVariable final String month,
-                                               @RequestParam(name = "includeHidden", defaultValue = "false") final boolean includeHidden) {
-        return budgetService.pullPreviousShortfall(month, includeHidden);
+                                               @RequestParam(name = "includeHidden", defaultValue = "false") final boolean includeHidden,
+                                               @RequestParam(defaultValue = "false") final boolean unlocked) {
+        return budgetService.pullPreviousShortfall(month, includeHidden, unlocked);
     }
 
     @GetMapping("/{month}/export")

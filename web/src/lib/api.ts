@@ -443,27 +443,40 @@ export interface BudgetTemplateInfo {
 }
 
 const hiddenQuery = (includeHidden: boolean) => (includeHidden ? "?includeHidden=true" : "");
+// Mutations on a past month also need the explicit unlock flag.
+const budgetQuery = (includeHidden: boolean, unlocked: boolean) => {
+    const params = new URLSearchParams();
+    if (includeHidden) {
+        params.set("includeHidden", "true");
+    }
+    if (unlocked) {
+        params.set("unlocked", "true");
+    }
+    const query = params.toString();
+    return query ? `?${query}` : "";
+};
 
 export const budgetsApi = {
     summary: (month: string, includeHidden = false) =>
         http<BudgetSummary>("GET", `/api/budgets/${month}/summary${hiddenQuery(includeHidden)}`),
-    setPlanned: (month: string, entries: BudgetEntry[], includeHidden = false) =>
-        http<BudgetSummary>("PUT", `/api/budgets/${month}${hiddenQuery(includeHidden)}`, entries),
-    clear: (month: string, includeHidden = false) =>
-        http<BudgetSummary>("DELETE", `/api/budgets/${month}${hiddenQuery(includeHidden)}`),
-    copyPrevious: (month: string, includeHidden = false) =>
-        http<BudgetSummary>("POST", `/api/budgets/${month}/copy-previous${hiddenQuery(includeHidden)}`),
-    copyTemplate: (month: string, includeHidden = false) =>
-        http<BudgetSummary>("POST", `/api/budgets/${month}/copy-template${hiddenQuery(includeHidden)}`),
+    setPlanned: (month: string, entries: BudgetEntry[], includeHidden = false, unlocked = false) =>
+        http<BudgetSummary>("PUT", `/api/budgets/${month}${budgetQuery(includeHidden, unlocked)}`, entries),
+    clear: (month: string, includeHidden = false, unlocked = false) =>
+        http<BudgetSummary>("DELETE", `/api/budgets/${month}${budgetQuery(includeHidden, unlocked)}`),
+    copyPrevious: (month: string, includeHidden = false, unlocked = false) =>
+        http<BudgetSummary>("POST", `/api/budgets/${month}/copy-previous${budgetQuery(includeHidden, unlocked)}`),
+    copyTemplate: (month: string, includeHidden = false, unlocked = false) =>
+        http<BudgetSummary>("POST", `/api/budgets/${month}/copy-template${budgetQuery(includeHidden, unlocked)}`),
     template: () => http<BudgetTemplateInfo>("GET", "/api/budgets/template"),
     saveTemplate: (month: string) => http<BudgetTemplateInfo>("POST", `/api/budgets/${month}/save-template`),
-    pullPreviousShortfall: (month: string, includeHidden = false) =>
-        http<BudgetSummary>("POST", `/api/budgets/${month}/pull-previous-shortfall${hiddenQuery(includeHidden)}`),
+    pullPreviousShortfall: (month: string, includeHidden = false, unlocked = false) =>
+        http<BudgetSummary>("POST", `/api/budgets/${month}/pull-previous-shortfall${budgetQuery(includeHidden, unlocked)}`),
     addOneTimeCategory: (
         month: string,
         body: { name: string; groupId?: number | null; plannedAmount: number; icon?: string | null },
         includeHidden = false,
-    ) => http<BudgetSummary>("POST", `/api/budgets/${month}/one-time-category${hiddenQuery(includeHidden)}`, body),
+        unlocked = false,
+    ) => http<BudgetSummary>("POST", `/api/budgets/${month}/one-time-category${budgetQuery(includeHidden, unlocked)}`, body),
 };
 
 export const rulesExtraApi = {

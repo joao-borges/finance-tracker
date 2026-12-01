@@ -114,8 +114,9 @@ public class BudgetService {
     }
 
     @Transactional
-    public BudgetSummary setBudgets(final String month, final List<BudgetEntry> entries, final boolean includeHidden) {
-        requireEditable(month);
+    public BudgetSummary setBudgets(final String month, final List<BudgetEntry> entries, final boolean includeHidden,
+                                    final boolean unlocked) {
+        requireEditable(month, unlocked);
         final Map<Long, Budget> existing = new java.util.HashMap<>();
         budgetRepository.findByMonth(month).forEach(b -> existing.put(b.getCategory().getId(), b));
 
@@ -151,16 +152,16 @@ public class BudgetService {
 
     /** Remove all planned amounts for the month. */
     @Transactional
-    public BudgetSummary clear(final String month, final boolean includeHidden) {
-        requireEditable(month);
+    public BudgetSummary clear(final String month, final boolean includeHidden, final boolean unlocked) {
+        requireEditable(month, unlocked);
         budgetRepository.deleteAll(budgetRepository.findByMonth(month));
         return summary(month, includeHidden);
     }
 
     /** Replace this month's planned amounts with the previous month's. */
     @Transactional
-    public BudgetSummary copyFromPrevious(final String month, final boolean includeHidden) {
-        final YearMonth ym = requireEditable(month);
+    public BudgetSummary copyFromPrevious(final String month, final boolean includeHidden, final boolean unlocked) {
+        final YearMonth ym = requireEditable(month, unlocked);
         final Map<Category, BigDecimal> plan = new LinkedHashMap<>();
         budgetRepository.findByMonth(ym.minusMonths(1).toString())
                 .forEach(source -> plan.put(source.getCategory(), source.getPlannedAmount()));
@@ -206,8 +207,8 @@ public class BudgetService {
 
     /** Replace this month's planned amounts with the template's. */
     @Transactional
-    public BudgetSummary copyFromTemplate(final String month, final boolean includeHidden) {
-        requireEditable(month);
+    public BudgetSummary copyFromTemplate(final String month, final boolean includeHidden, final boolean unlocked) {
+        requireEditable(month, unlocked);
         final List<BudgetTemplateEntry> entries = budgetTemplateEntryRepository.findAll();
         if (entries.isEmpty()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "No budget template has been saved");
@@ -253,8 +254,8 @@ public class BudgetService {
      * doubling the adjustment.
      */
     @Transactional
-    public BudgetSummary pullPreviousShortfall(final String month, final boolean includeHidden) {
-        final YearMonth ym = requireEditable(month);
+    public BudgetSummary pullPreviousShortfall(final String month, final boolean includeHidden, final boolean unlocked) {
+        final YearMonth ym = requireEditable(month, unlocked);
         final String previous = ym.minusMonths(1).toString();
 
         BigDecimal plannedIncome = BigDecimal.ZERO;
@@ -299,8 +300,9 @@ public class BudgetService {
     @Transactional
     public BudgetSummary addOneTimeCategory(final String month,
                                             final BudgetController.OneTimeCategoryRequest request,
-                                            final boolean includeHidden) {
-        requireEditable(month);
+                                            final boolean includeHidden,
+                                            final boolean unlocked) {
+        requireEditable(month, unlocked);
         if (request == null || !org.springframework.util.StringUtils.hasText(request.name())) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "A name is required");
         }
@@ -355,10 +357,14 @@ public class BudgetService {
                 .build();
     }
 
-    /** Past months are read-only; only the current month and future are editable. */
-    private YearMonth requireEditable(final String month) {
+    /**
+     * Past months are read-only unless the caller explicitly unlocked them; the
+     * current month and future are always editable. The month format is
+     * validated either way.
+     */
+    private YearMonth requireEditable(final String month, final boolean unlocked) {
         final YearMonth ym = parseMonth(month);
-        if (ym.isBefore(YearMonth.now())) {
+        if (!unlocked && ym.isBefore(YearMonth.now())) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Past months are read-only");
         }
         return ym;

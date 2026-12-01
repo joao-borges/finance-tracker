@@ -45,3 +45,8 @@
     color: var(--text-secondary);
     margin-bottom: 12px;
 }
+
+.statusUnlocked {
+    color: var(--warning);
+    margin-bottom: 12px;
+}

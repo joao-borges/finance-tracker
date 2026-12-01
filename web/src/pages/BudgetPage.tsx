@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Box, IconButton, Tooltip, Typography } from "@mui/material";
+import LockIcon from "@mui/icons-material/Lock";
+import LockOpenIcon from "@mui/icons-material/LockOpen";
 import ChevronLeftIcon from "@mui/icons-material/ChevronLeft";
 import ChevronRightIcon from "@mui/icons-material/ChevronRight";
 import PictureAsPdfIcon from "@mui/icons-material/PictureAsPdf";
@@ -8,7 +10,7 @@ import TrendingDownIcon from "@mui/icons-material/TrendingDown";
 import PlaylistAddIcon from "@mui/icons-material/PlaylistAdd";
 import OneTimeCategoryModal from "../components/OneTimeCategoryModal";
 import DeleteSweepIcon from "@mui/icons-material/DeleteSweep";
-import { App as AntApp } from "antd";
+import { App as AntApp, Popconfirm } from "antd";
 import dayjs from "dayjs";
 import BudgetSection from "../components/BudgetSection";
 import BudgetCopyMenu from "../components/BudgetCopyMenu";
@@ -58,11 +60,13 @@ export default function BudgetPage() {
     const [groups, setGroups] = useState<CategoryGroup[]>([]);
     const [template, setTemplate] = useState<BudgetTemplateInfo | null>(null);
     const [shownHidden, setShownHidden] = useState<Record<string, boolean>>({});
+    const [unlocked, setUnlocked] = useState(false);
     const dirty = useRef<Map<number, number | null>>(new Map());
 
     const toggleHidden = (key: string) => setShownHidden((current) => ({ ...current, [key]: !current[key] }));
     const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
     const isPast = dayjs(`${month}-01`).isBefore(dayjs().startOf("month"));
+    const locked = isPast && !unlocked;
 
     const cancelPending = () => {
         if (timer.current) {
@@ -89,6 +93,10 @@ export default function BudgetPage() {
     }, [load]);
 
     useEffect(() => {
+        setUnlocked(false);
+    }, [month]);
+
+    useEffect(() => {
         categoriesApi.list().then(setCategories).catch(() => setCategories([]));
         categoryGroupsApi.list().then(setGroups).catch(() => setGroups([]));
         merchantsApi.list().then(setMerchants).catch(() => setMerchants([]));
@@ -109,13 +117,13 @@ export default function BudgetPage() {
         }));
         dirty.current.clear();
         budgetsApi
-            .setPlanned(month, entries, true)
+            .setPlanned(month, entries, true, unlocked)
             .then(setSummary)
             .catch((error: unknown) => message.error(errorText(error)));
-    }, [month, message]);
+    }, [month, unlocked, message]);
 
     const setOne = (categoryId: number, value: number | null) => {
-        if (isPast) {
+        if (locked) {
             return;
         }
         setPlanned((current) => ({ ...current, [categoryId]: value }));
@@ -178,6 +186,27 @@ export default function BudgetPage() {
                     </IconButton>
                 </Box>
                 <Box className={styles.navActions}>
+                    {isPast && (unlocked ? (
+                        <Tooltip title="Lock this month again">
+                            <IconButton onClick={() => setUnlocked(false)} aria-label="lock month">
+                                <LockOpenIcon color="warning" />
+                            </IconButton>
+                        </Tooltip>
+                    ) : (
+                        <Popconfirm
+                            title={`Unlock ${dayjs(`${month}-01`).format("MMMM YYYY")}?`}
+                            description="This month is closed. Changes will rewrite its budget history."
+                            okText="Unlock"
+                            okButtonProps={{ danger: true }}
+                            onConfirm={() => setUnlocked(true)}
+                        >
+                            <Tooltip title="Unlock this month to edit it">
+                                <IconButton aria-label="unlock month">
+                                    <LockIcon />
+                                </IconButton>
+                            </Tooltip>
+                        </Popconfirm>
+                    ))}
                     <Tooltip title="Export PDF">
                         <IconButton component="a" href={`/api/budgets/${month}/export`} aria-label="export pdf">
                             <PictureAsPdfIcon />
@@ -188,12 +217,12 @@ export default function BudgetPage() {
                             <BookmarkAddIcon />
                         </IconButton>
                     </Tooltip>
-                    {!isPast && (
+                    {!locked && (
                         <>
                             <BudgetCopyMenu
                                 template={template}
-                                onCopyPrevious={() => runAction(() => budgetsApi.copyPrevious(month, true))}
-                                onCopyTemplate={() => runAction(() => budgetsApi.copyTemplate(month, true))}
+                                onCopyPrevious={() => runAction(() => budgetsApi.copyPrevious(month, true, unlocked))}
+                                onCopyTemplate={() => runAction(() => budgetsApi.copyTemplate(month, true, unlocked))}
                             />
                             <Tooltip title="Add a one-time budget line for this month only">
                                 <IconButton onClick={() => setOneTimeOpen(true)} aria-label="add one-time budget line">
@@ -202,14 +231,14 @@ export default function BudgetPage() {
                             </Tooltip>
                             <Tooltip title="Pull previous month's planned shortfall into Budget Adjustment">
                                 <IconButton
-                                    onClick={() => runAction(() => budgetsApi.pullPreviousShortfall(month, true))}
+                                    onClick={() => runAction(() => budgetsApi.pullPreviousShortfall(month, true, unlocked))}
                                     aria-label="pull previous month shortfall"
                                 >
                                     <TrendingDownIcon />
                                 </IconButton>
                             </Tooltip>
                             <Tooltip title="Clear all">
-                                <IconButton color="error" onClick={() => runAction(() => budgetsApi.clear(month, true))} aria-label="clear all">
+                                <IconButton color="error" onClick={() => runAction(() => budgetsApi.clear(month, true, unlocked))} aria-label="clear all">
                                     <DeleteSweepIcon />
                                 </IconButton>
                             </Tooltip>
@@ -223,8 +252,8 @@ export default function BudgetPage() {
             </Box>
 
             {isPast && (
-                <Typography variant="body2" className={styles.status}>
-                    Past month — read only
+                <Typography variant="body2" className={locked ? styles.status : styles.statusUnlocked}>
+                    {locked ? "Past month — read only" : "Past month unlocked — edits change history"}
                 </Typography>
             )}
 
@@ -237,7 +266,7 @@ export default function BudgetPage() {
                 onOpenCategory={setDrillLine}
                 showHidden={!!shownHidden.income}
                 onToggleHidden={() => toggleHidden("income")}
-                readOnly={isPast}
+                readOnly={locked}
                 income
             />
 
@@ -260,7 +289,7 @@ export default function BudgetPage() {
                         }
                         showHidden={!!shownHidden[String(group.groupId)]}
                         onToggleHidden={() => toggleHidden(String(group.groupId))}
-                        readOnly={isPast}
+                        readOnly={locked}
                     />
                 );
             })}
@@ -269,6 +298,7 @@ export default function BudgetPage() {
                 open={oneTimeOpen}
                 month={month}
                 groups={groups}
+                unlocked={unlocked}
                 onClose={() => setOneTimeOpen(false)}
                 onCreated={load}
             />
