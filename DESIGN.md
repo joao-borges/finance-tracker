@@ -137,6 +137,11 @@ ImportRun
   file_name            # for CSV runs
   new_count, dedup_count, error_count, account_count
 
+MerchantLookup           # remembered merchant discovery answer per statement text
+  id, descriptor_key (unique), outcome (IDENTIFIED | NOT_FOUND)
+  merchant_id          # nullable FK (ON DELETE CASCADE) — set when identified
+  reason, looked_up_at
+
 AmazonOrder              # from the browser extension (see "Amazon order details")
   id, order_number (unique), marketplace, ordered_on, total, currency, imported_at
 AmazonOrderItem
@@ -198,6 +203,7 @@ SimpleFIN is a thin JSON API — claim a setup token once, exchange it for a lon
    - **Dedup decision** (see below).
    - If new → insert, `category_id = null`, `needs_review = true`.
 4. Run the rules engine over the newly inserted transactions.
+   - Rows no rule matched go to merchant discovery after the sync commits (see "Merchant discovery").
 5. Fire notification events (needs-review count, large transactions, budget thresholds, import summary).
 6. Write the `ImportRun` row.
 
@@ -339,10 +345,11 @@ Everything lands uncategorized and rules only fire on new transactions, so a rul
 
 A transaction stores the **raw** descriptor the bank sent (`merchant` column, mapped as `merchantName` in code) — `AMZN MKTP CA*1A2B3`, `TIM HORTONS #4521`, etc. That string is what rules match against and it never changes.
 
-Separately, a **`Merchant`** is the canonical, deduplicated payee you actually care about ("Amazon", "Tim Hortons"). A transaction optionally links to one via `merchant_id`. Linking happens two ways:
+Separately, a **`Merchant`** is the canonical, deduplicated payee you actually care about ("Amazon", "Tim Hortons"). A transaction optionally links to one via `merchant_id`. Linking happens three ways:
 
 - **By a rule.** A rule's action can set `merchant_id` alongside `category_id`. When writing a rule you can pick an existing merchant or type a new name — the latter creates the `Merchant` on the fly (handled at rule-save time), so the engine itself only ever sets an existing `merchant_id`.
 - **Manually**, from the transaction UI (phase 2+).
+- **By merchant discovery**, when no rule matched (below).
 
 **Unlinking matters as much as linking.** Once a rule attaches a merchant, the
 lists show the canonical name, and the raw descriptor — the thing that reveals
@@ -355,6 +362,21 @@ in the edit modal's merchant picker, and the first entry (labelled with the raw
 descriptor) in the list's inline merchant select.
 
 **Logos for easy identification.** A `Merchant` (and an `Account`) can carry a `website`; the app resolves a favicon from it and stores `logo_url` so lists can show a recognizable icon. Phase 1 resolves the icon URL from a favicon service (`https://www.google.com/s2/favicons?domain=<host>`); downloading and caching the bytes is a later enhancement.
+
+### Merchant discovery
+
+When no rule matches an imported transaction, `discovery/` asks Claude, with web search, which merchant it is. If the answer is beyond doubt, the merchant is created (or an existing one reused) and linked. Off unless `ANTHROPIC_API_KEY` is set.
+
+- **Trigger.** Every import: SimpleFIN (scheduled, "Sync now", date range) and CSV. Manual entry is left out. `MerchantDiscoveryTrigger` takes the new rows `RuleEngine.categorize` returned no rule for (so not duplicates, not off-budget accounts), drops those paired as transfers once the whole import is done, and publishes an event. It is handled **after commit** on one background thread, so a lookup can't delay or fail an import.
+- **Data sent.** The raw statement text, plus the source's payee name when it differs. Never the amount, date or account. Person-to-person and bank-internal text (e-transfers, transfers, bill and card payments, payroll, deposits, interest, fees, cash, cheques) is recognized locally by `MerchantlessDescriptors` and never sent, since it can contain people's names.
+- **The call.** `POST /v1/messages` over the `slowResponseRestTemplate` bean (5-minute response timeout). The answer arrives as the input of a strict `report_merchant` tool, because the API refuses structured output together with web search citations.
+- **Gate** (`MerchantGate`, pure). The model saying "found" is not enough: the website's host must be the host, a parent or a subdomain of a page the searches of that same lookup returned. A wrong link is worse than none. A page on a social or directory platform (Facebook, Yelp, Google and so on) is refused too, since it is not the merchant's own site; a bare platform front page is still accepted.
+- **Linking.** An existing merchant is reused by name (ignoring case), then by website host when exactly one merchant has it; otherwise one is created. The update only touches rows whose merchant is still empty, so an edit the user made meanwhile wins. Category and `needs_review` stay as they were, and no rule is created.
+- **Memory** (`merchant_lookups`). One row per normalized descriptor (lowercase, single-spaced, digit runs of 3+ removed): `IDENTIFIED` with its merchant, or `NOT_FOUND` with the reason. Either way that text is never looked up again. A failed call (HTTP error, timeout, refusal, broken search, or a `found` answer with no search behind it) is not stored, so the text is tried again when it next appears on a new transaction.
+- **Corrections.** Clearing or changing a transaction's merchant updates the remembered answer for its text, so the same wrong merchant isn't linked again on the next charge.
+- **Cost controls.** Identical descriptors in one import are looked up once, with at most 3 searches each. An import spends at most `FINANCE_DISCOVERY_MAX_LOOKUPS` API lookups (default 100); remembered answers are applied first and don't count, and the log says how many descriptors were left out. Any 4xx, an overloaded API or a failed connection ends the run after one warning, since every other lookup would fail the same way.
+
+Descriptors left out by the cap or by a stopped run are not queued: they are looked up when the same text arrives on a later import.
 
 ---
 
@@ -643,6 +665,7 @@ finance/
 │       ├── csv/                     # per-format parsers (Simple/Amex/RBC/PC) → ParsedTransaction
 │       ├── webhook/                 # dispatcher + discord formatter
 │       ├── match/                   # transfer/refund matching: service, suggestions, controller
+│       ├── discovery/               # Claude merchant lookup for rows no rule matched
 │       ├── auth/                    # Google sign-in: allowlist user service + /api/me
 │       └── common/                  # shared query predicates (the flag table!)
 │   └── src/main/resources/

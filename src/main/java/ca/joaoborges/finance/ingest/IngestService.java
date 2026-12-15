@@ -8,6 +8,7 @@ import ca.joaoborges.finance.category.Category;
 import ca.joaoborges.finance.common.ContentHashing;
 import ca.joaoborges.finance.common.SourceType;
 import ca.joaoborges.finance.csv.ParsedTransaction;
+import ca.joaoborges.finance.discovery.MerchantDiscoveryTrigger;
 import ca.joaoborges.finance.rule.Rule;
 import ca.joaoborges.finance.rule.RuleEngine;
 import ca.joaoborges.finance.rule.RuleRepository;
@@ -23,6 +24,7 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.YearMonth;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -51,6 +53,7 @@ public class IngestService {
     private final RuleEngine ruleEngine;
     private final DiscordNotifier discordNotifier;
     private final BudgetAlertService budgetAlertService;
+    private final MerchantDiscoveryTrigger merchantDiscoveryTrigger;
     private final ca.joaoborges.finance.match.MatchingService matchingService;
     private final ca.joaoborges.finance.transaction.DeletedTransactionKeyRepository deletedTransactionKeyRepository;
 
@@ -84,6 +87,7 @@ public class IngestService {
         final Map<String, Integer> byAccount = new LinkedHashMap<>();
         final Map<AlertKey, BigDecimal> spendByCategoryMonth = new HashMap<>();
         final Map<Long, Category> categoriesById = new HashMap<>();
+        final List<Transaction> unmatchedByRules = new ArrayList<>();
         int newCount = 0;
         int dedupCount = 0;
         int reviewed = 0;
@@ -138,8 +142,8 @@ public class IngestService {
                 // category — the operator can still override per transaction.
                 transaction.setExcludedFromBudget(true);
                 transaction.setNeedsReview(false);
-            } else {
-                ruleEngine.categorize(transaction, enabledRules);
+            } else if (ruleEngine.categorize(transaction, enabledRules).isEmpty()) {
+                unmatchedByRules.add(transaction);
             }
             transactionRepository.save(transaction);
             matchingService.matchNewTransaction(transaction);
@@ -168,6 +172,7 @@ public class IngestService {
         run.setFinishedAt(Instant.now());
         final ImportRun saved = importRunRepository.save(run);
 
+        merchantDiscoveryTrigger.requestFor(unmatchedByRules);
         discordNotifier.sendImportSummary(new ImportSummary(fileName, newCount, reviewed, needsReview, byAccount));
         spendByCategoryMonth.forEach((key, delta) ->
                 budgetAlertService.checkAfterSpend(categoriesById.get(key.categoryId()), key.month(), delta));

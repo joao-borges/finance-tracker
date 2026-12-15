@@ -39,7 +39,7 @@ finance-tracker/
 ├── fixtures/                   # anonymized sample CSVs (for tests)
 ├── src/main/java/ca/joaoborges/finance/{account,category,transaction,budget,
 │       rule,csv,ingest,simplefin,match,merchant,filter,dashboard,seed,auth,
-│       webhook,common,config}
+│       webhook,discovery,common,config}
 ├── src/main/resources/db/changelog/   # Liquibase schema (source of truth)
 └── web/                        # React + Vite + TS UI (pages, components, lib)
 ```
@@ -90,6 +90,9 @@ Hibernate is `validate`-only, so entity/schema drift fails fast at boot.
 | `FINANCE_AUTH_ALLOWED_EMAILS` | Comma-separated Google emails allowed to sign in — **fail-closed**: an empty allowlist rejects everyone |
 | `IMPORT_MIN_POSTED_DATE` | Optional floor (ISO date, UTC) for the **automatic** sync window only; CSV uploads, explicit date-range imports, and manual entry ignore it |
 | `DISCORD_WEBHOOK_URL` | Optional Discord webhook for import summaries, budget alerts, and SimpleFIN connection warnings |
+| `ANTHROPIC_API_KEY` | Optional Claude API key (billed by Anthropic) for merchant discovery: an imported transaction no rule matched has its statement text looked up on the web and, when the merchant is beyond doubt, linked to it. Only the statement text is sent. Needs web search, which is on for an organization unless an admin turned it off in the Claude Console. Blank = off |
+| `FINANCE_DISCOVERY_MODEL` | Optional Claude model for those lookups (default `claude-sonnet-5-5`) |
+| `FINANCE_DISCOVERY_MAX_LOOKUPS` | Optional cap on API lookups per import (default `100`); remembered answers are free and do not count |
 | `FINANCE_SEED_FILE` | Optional path to a personal `seed-data.json` (category groups, categories, merchants, rules) seeded idempotently at startup — mount the file into the container; unset = no seeding |
 
 ## Google sign-in setup

@@ -40,6 +40,10 @@ services:
       DB_USER: ${POSTGRES_USER:-finance}
       DB_PASSWORD: ${POSTGRES_PASSWORD:-finance}
       DISCORD_WEBHOOK_URL: ${DISCORD_WEBHOOK_URL:-}
+      # Merchant discovery through the Claude API. Blank key = off.
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      FINANCE_DISCOVERY_MODEL: ${FINANCE_DISCOVERY_MODEL:-}
+      FINANCE_DISCOVERY_MAX_LOOKUPS: ${FINANCE_DISCOVERY_MAX_LOOKUPS:-}
       # Hard floor on imported transactions (ISO date, UTC). Blank = no floor.
       IMPORT_MIN_POSTED_DATE: ${IMPORT_MIN_POSTED_DATE:-}
       # Google sign-in (for public exposure via Cloudflare). Set SPRING_PROFILES_ACTIVE=oauth

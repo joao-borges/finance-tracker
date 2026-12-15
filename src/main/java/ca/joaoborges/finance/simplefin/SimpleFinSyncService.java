@@ -7,6 +7,7 @@ import ca.joaoborges.finance.budget.BudgetAlertService;
 import ca.joaoborges.finance.category.Category;
 import ca.joaoborges.finance.common.ContentHashing;
 import ca.joaoborges.finance.common.SourceType;
+import ca.joaoborges.finance.discovery.MerchantDiscoveryTrigger;
 import ca.joaoborges.finance.ingest.ImportRun;
 import ca.joaoborges.finance.ingest.ImportRunRepository;
 import ca.joaoborges.finance.ingest.ImportStatus;
@@ -62,6 +63,7 @@ public class SimpleFinSyncService {
     private final RuleEngine ruleEngine;
     private final DiscordNotifier discordNotifier;
     private final BudgetAlertService budgetAlertService;
+    private final MerchantDiscoveryTrigger merchantDiscoveryTrigger;
     private final ca.joaoborges.finance.match.MatchingService matchingService;
     private final ca.joaoborges.finance.common.ImportCutoff importCutoff;
     private final ca.joaoborges.finance.transaction.DeletedTransactionKeyRepository deletedTransactionKeyRepository;
@@ -153,6 +155,7 @@ public class SimpleFinSyncService {
         final Map<String, Integer> byAccount = new LinkedHashMap<>();
         final Map<AlertKey, BigDecimal> spendByCategoryMonth = new HashMap<>();
         final Map<Long, Category> categoriesById = new HashMap<>();
+        final List<Transaction> unmatchedByRules = new ArrayList<>();
         int newCount = 0;
         int dedupCount = 0;
         int reviewed = 0;
@@ -256,8 +259,8 @@ public class SimpleFinSyncService {
                     // category — the operator can still override per transaction.
                     transaction.setExcludedFromBudget(true);
                     transaction.setNeedsReview(false);
-                } else {
-                    ruleEngine.categorize(transaction, enabledRules);
+                } else if (ruleEngine.categorize(transaction, enabledRules).isEmpty()) {
+                    unmatchedByRules.add(transaction);
                 }
                 transactionRepository.save(transaction);
                 matchingService.matchNewTransaction(transaction);
@@ -299,6 +302,7 @@ public class SimpleFinSyncService {
         connection.setLastSyncedAt(Instant.now());
         connectionRepository.save(connection);
 
+        merchantDiscoveryTrigger.requestFor(unmatchedByRules);
         discordNotifier.sendImportSummary(new ImportSummary("SimpleFIN sync", newCount, reviewed, needsReview, byAccount));
         spendByCategoryMonth.forEach((key, delta) ->
                 budgetAlertService.checkAfterSpend(categoriesById.get(key.categoryId()), key.month(), delta));

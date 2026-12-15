@@ -58,6 +58,12 @@ finance:
     # Optional path to a personal seed-data.json (categories/merchants/rules).
     # Unset and without a classpath seed/seed-data.json, seeding is skipped.
     file: ${FINANCE_SEED_FILE:}
+  discovery:
+    # Asks Claude which merchant an imported transaction belongs to when no rule
+    # matched it. Off when the key is blank. The cap counts API lookups per import.
+    api-key: ${ANTHROPIC_API_KEY:}
+    model: ${FINANCE_DISCOVERY_MODEL:claude-sonnet-5-5}
+    max-lookups-per-run: ${FINANCE_DISCOVERY_MAX_LOOKUPS:100}
   import:
     # Hard floor (ISO date, UTC): transactions posted before this are dropped by
     # every ingest path (CSV + SimpleFIN). Blank = no floor.

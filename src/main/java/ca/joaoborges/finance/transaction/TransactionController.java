@@ -9,6 +9,7 @@ import ca.joaoborges.finance.category.CategoryRepository;
 import ca.joaoborges.finance.common.ContentHashing;
 import ca.joaoborges.finance.common.PageResponse;
 import ca.joaoborges.finance.common.SourceType;
+import ca.joaoborges.finance.discovery.MerchantLookupCorrections;
 import ca.joaoborges.finance.match.MatchingService;
 import ca.joaoborges.finance.merchant.Merchant;
 import ca.joaoborges.finance.merchant.MerchantService;
@@ -42,6 +43,7 @@ import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 /**
  * Transactions list with combinable filters (see {@link TransactionFilter}),
@@ -67,6 +69,7 @@ public class TransactionController {
     private final MatchingService matchingService;
     private final ca.joaoborges.finance.tag.TagService tagService;
     private final AmazonService amazonService;
+    private final MerchantLookupCorrections merchantLookupCorrections;
 
     /** One leg of a split: an amount, the category it belongs to, and optional tags. */
     public record SplitLine(BigDecimal amount, Long categoryId, List<String> tags) {
@@ -184,6 +187,7 @@ public class TransactionController {
         final Transaction transaction = transactionRepository.findById(id)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Transaction not found"));
         final Long previousCategoryId = transaction.getCategory() == null ? null : transaction.getCategory().getId();
+        final Long previousMerchantId = merchantIdOf(transaction);
         final YearMonth previousMonth = YearMonth.from(transaction.getPostedAt().atZone(ZoneOffset.UTC));
         if (body.categoryId() != null) {
             transaction.setCategory(resolveCategory(body.categoryId()));
@@ -197,6 +201,9 @@ public class TransactionController {
             if (merchant != null) {
                 transaction.setMerchant(merchant);
             }
+        }
+        if (!Objects.equals(previousMerchantId, merchantIdOf(transaction))) {
+            merchantLookupCorrections.merchantEdited(transaction);
         }
         if (body.needsReview() != null) {
             transaction.setNeedsReview(body.needsReview());
@@ -358,6 +365,10 @@ public class TransactionController {
                     return summary == null ? dto : dto.toBuilder().amazonSummary(summary).build();
                 })
                 .toList();
+    }
+
+    private Long merchantIdOf(final Transaction transaction) {
+        return transaction.getMerchant() == null ? null : transaction.getMerchant().getId();
     }
 
     private Category resolveCategory(final Long categoryId) {

@@ -33,5 +33,6 @@
     <include file="changes/026-amazon-orders.xml" relativeToChangelogFile="true"/>
     <include file="changes/027-saved-filter-excluded.xml" relativeToChangelogFile="true"/>
     <include file="changes/028-budget-template.xml" relativeToChangelogFile="true"/>
+    <include file="changes/029-merchant-lookups.xml" relativeToChangelogFile="true"/>
 
 </databaseChangeLog>

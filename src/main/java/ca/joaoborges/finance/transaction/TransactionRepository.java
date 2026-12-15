@@ -3,6 +3,7 @@ package ca.joaoborges.finance.transaction;
 import ca.joaoborges.finance.account.Account;
 import ca.joaoborges.finance.common.SourceType;
 import ca.joaoborges.finance.ingest.ImportRun;
+import ca.joaoborges.finance.merchant.Merchant;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Modifying;
@@ -78,6 +79,14 @@ public interface TransactionRepository extends JpaRepository<Transaction, Long>,
     @Modifying
     @Query("UPDATE Transaction t SET t.account = :target WHERE t.account = :source")
     int reassignAccount(@Param("source") Account source, @Param("target") Account target);
+
+    /**
+     * Link a discovered merchant. The null check sits in the update itself, so a
+     * merchant the user picked in the meantime is never overwritten.
+     */
+    @Modifying
+    @Query("UPDATE Transaction t SET t.merchant = :merchant WHERE t.id IN :ids AND t.merchant IS NULL")
+    int linkMerchantWhereMissing(@Param("merchant") Merchant merchant, @Param("ids") List<Long> ids);
 
     /**
      * Actual spend for a category in a month — mirrors the budget predicate in
