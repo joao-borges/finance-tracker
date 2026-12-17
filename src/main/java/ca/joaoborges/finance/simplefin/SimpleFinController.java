@@ -51,32 +51,37 @@ public class SimpleFinController {
         return SimpleFinStatus.of(syncService.connection());
     }
 
-    /** On-demand bridge health check — a live balances-only probe (also posts to Discord). */
+    /** On-demand bridge health check — a live balances-only probe. */
     @PostMapping("/health-check")
     public SimpleFinStatusDigest.Result healthCheck() {
-        return statusDigest.send();
+        return statusDigest.check();
     }
 
     /**
      * Pull transactions and run them through the ingest pipeline. With no params
      * it syncs the recent window; pass {@code from} (and optionally {@code to},
-     * ISO dates) to force a custom range.
+     * ISO dates) to force a custom range. Connection problems come back with the
+     * run, so the page can show them.
      */
     @PostMapping("/sync")
-    public ImportRunDto sync(
+    public SimpleFinSyncDto sync(
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) final LocalDate from,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) final LocalDate to) {
         try {
             if (from == null) {
-                return importRunMapper.toDto(syncService.sync());
+                return toDto(syncService.sync());
             }
             final Instant start = from.atStartOfDay(ZoneOffset.UTC).toInstant();
             // end-date is exclusive at the bridge, so add a day to include all of `to`.
             final Instant end = to == null ? null : to.plusDays(1).atStartOfDay(ZoneOffset.UTC).toInstant();
-            return importRunMapper.toDto(syncService.sync(start, end));
+            return toDto(syncService.sync(start, end));
         } catch (final IllegalStateException upstream) {
             throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, upstream.getMessage(), upstream);
         }
+    }
+
+    private SimpleFinSyncDto toDto(final SimpleFinSyncService.SyncResult result) {
+        return new SimpleFinSyncDto(importRunMapper.toDto(result.run()), result.bridgeIssues(), result.staleAccounts());
     }
 
 }

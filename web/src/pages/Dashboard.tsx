@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Box, Chip, Grid, Typography } from "@mui/material";
 import { Alert } from "antd";
 import AccountGroupCard from "../components/AccountGroupCard";
+import SpendingPaceCard from "../components/SpendingPaceCard";
 import { dashboardApi, type DashboardSummary } from "../lib/api";
 import { errorText, formatMoney } from "../lib/format";
 import styles from "./Dashboard.module.css";
@@ -48,6 +49,8 @@ export default function Dashboard() {
                     })}
                 </Box>
             )}
+
+            <SpendingPaceCard />
 
             <Grid container spacing={2}>
                 {summary.accountGroups.map((group) => {

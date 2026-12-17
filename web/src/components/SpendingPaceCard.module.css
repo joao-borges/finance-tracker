@@ -1,0 +1,18 @@
+.card {
+    margin-bottom: 16px;
+}
+
+/* Roughly the loaded card's height, so the account groups don't jump down. */
+.loading {
+    min-height: 340px;
+}
+
+.link {
+    color: inherit;
+    text-decoration: underline;
+}
+
+/* Account names are free text; one long word must not widen the card. */
+.caption {
+    overflow-wrap: anywhere;
+}

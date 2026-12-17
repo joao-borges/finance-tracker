@@ -13,6 +13,9 @@ public interface CategoryRepository extends JpaRepository<Category, Long> {
 
     List<Category> findAllByOrderByNameAsc();
 
+    /** The expense categories the spending pace chart follows, hidden ones included. */
+    List<Category> findByTrackPaceTrueAndIncomeFalseAndArchivedFalse();
+
     Optional<Category> findByGroupAndName(CategoryGroup group, String name);
 
     Optional<Category> findFirstByNameIgnoreCase(String name);

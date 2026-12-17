@@ -5,7 +5,7 @@ import SyncIcon from "@mui/icons-material/Sync";
 import LinkIcon from "@mui/icons-material/Link";
 import LaunchIcon from "@mui/icons-material/Launch";
 import { Alert, App as AntApp, DatePicker } from "antd";
-import { simplefinApi, type SimpleFinHealth, type SimpleFinStatus } from "../lib/api";
+import { simplefinApi, type SimpleFinHealth, type SimpleFinStatus, type SimpleFinSync } from "../lib/api";
 import { errorText } from "../lib/format";
 import styles from "./SimpleFinSection.module.css";
 
@@ -13,6 +13,22 @@ import styles from "./SimpleFinSection.module.css";
 // setup token. Once connected, the origin of the stored access URL wins, so a
 // self-hosted bridge is honoured.
 const PUBLIC_BRIDGE = "https://beta-bridge.simplefin.org/";
+
+const syncSummary = ({ run }: SimpleFinSync) =>
+    `Synced ${run.newCount} new transaction(s) across ${run.accountCount} account(s)`;
+
+/** What an incomplete sync could not reach, in the same shape as the health report. */
+const syncProblemReport = (sync: SimpleFinSync) => {
+    const lines = [`${syncSummary(sync)}, but not everything came through.`];
+    if (sync.bridgeIssues.length > 0) {
+        lines.push("Bridge issues:", ...sync.bridgeIssues.map((issue) => `• ${issue}`));
+    }
+    if (sync.staleAccounts.length > 0) {
+        lines.push("No fresh data for:", ...sync.staleAccounts.map((account) => `• ${account}`));
+    }
+    lines.push("Re-authenticate at the bridge if needed, then sync again.");
+    return lines.join("\n");
+};
 
 /** SimpleFIN connect + manual sync. The access URL never leaves the server. */
 export default function SimpleFinSection({ onSynced }: { onSynced: () => void }) {
@@ -22,6 +38,7 @@ export default function SimpleFinSection({ onSynced }: { onSynced: () => void })
     const [token, setToken] = useState("");
     const [range, setRange] = useState<[string, string] | null>(null);
     const [health, setHealth] = useState<SimpleFinHealth | null>(null);
+    const [partialSync, setPartialSync] = useState<SimpleFinSync | null>(null);
     const [busy, setBusy] = useState(false);
 
     const reload = () => {
@@ -71,9 +88,14 @@ export default function SimpleFinSection({ onSynced }: { onSynced: () => void })
 
     const runSync = async (from?: string, to?: string) => {
         setBusy(true);
+        setPartialSync(null);
         try {
-            const run = await simplefinApi.sync(from, to);
-            message.success(`Synced ${run.newCount} new transaction(s) across ${run.accountCount} account(s)`);
+            const sync = await simplefinApi.sync(from, to);
+            if (sync.run.status === "PARTIAL") {
+                setPartialSync(sync);
+            } else {
+                message.success(syncSummary(sync));
+            }
             reload();
             onSynced();
         } catch (error: unknown) {
@@ -104,8 +126,8 @@ export default function SimpleFinSection({ onSynced }: { onSynced: () => void })
             </Box>
 
             <Typography variant="body2" color="text.secondary" className={styles.hint}>
-                Paste a SimpleFIN setup token to connect. "Sync now" pulls the recent window; syncs also run
-                automatically once a day around noon. Use a date range to force-import a specific period.
+                Paste a SimpleFIN setup token to connect. "Sync now" pulls the recent window; nothing syncs on
+                its own. Use a date range to force-import a specific period.
                 "Open bridge" opens SimpleFIN itself in a new tab, for re-authenticating a bank connection.
             </Typography>
 
@@ -142,6 +164,18 @@ export default function SimpleFinSection({ onSynced }: { onSynced: () => void })
                 </Button>
             </Box>
 
+            {partialSync && (
+                <Alert
+                    type="warning"
+                    showIcon
+                    closable
+                    onClose={() => setPartialSync(null)}
+                    message="Sync incomplete"
+                    description={<span className={styles.bridgeReport}>{syncProblemReport(partialSync)}</span>}
+                    className={styles.bridgeAlert}
+                />
+            )}
+
             {health && (
                 <Alert
                     type={health.healthy ? "success" : "warning"}
@@ -149,8 +183,8 @@ export default function SimpleFinSection({ onSynced }: { onSynced: () => void })
                     closable
                     onClose={() => setHealth(null)}
                     message={health.healthy ? "Bridge healthy" : "Bridge needs attention"}
-                    description={<span className={styles.healthReport}>{health.report}</span>}
-                    className={styles.healthAlert}
+                    description={<span className={styles.bridgeReport}>{health.report}</span>}
+                    className={styles.bridgeAlert}
                 />
             )}
 

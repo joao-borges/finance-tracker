@@ -31,7 +31,9 @@ import tools.jackson.databind.ObjectMapper;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.YearMonth;
+import java.time.ZoneId;
 import java.time.ZoneOffset;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -41,6 +43,8 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+
+import static ca.joaoborges.finance.simplefin.SimpleFinStatusDigest.STALE_AFTER;
 
 /**
  * SimpleFIN sync: pull accounts/balances/posted transactions and run them
@@ -52,6 +56,9 @@ import java.util.Set;
 @RequiredArgsConstructor
 @Slf4j
 public class SimpleFinSyncService {
+
+    private static final ZoneId DISPLAY_ZONE = ZoneId.of("America/Vancouver");
+    private static final DateTimeFormatter DISPLAY_DAY = DateTimeFormatter.ofPattern("MMM d", Locale.ENGLISH);
 
     private final SimpleFinConnectionRepository connectionRepository;
     private final SimpleFinClient simpleFinClient;
@@ -71,9 +78,13 @@ public class SimpleFinSyncService {
     private record AlertKey(Long categoryId, YearMonth month) {
     }
 
+    /** A finished run plus what it could not reach; the two lists are not stored. */
+    public record SyncResult(ImportRun run, List<String> bridgeIssues, List<String> staleAccounts) {
+    }
+
     /**
-     * Incremental sync window for the scheduled run / "Sync now": from the
-     * furthest-behind account's watermark to now, rather than a fixed lookback.
+     * Incremental sync window for "Sync now": from the furthest-behind account's
+     * watermark to now, rather than a fixed lookback.
      * See {@link SyncWindow} for why, and for the clamps.
      */
     private Instant defaultStart() {
@@ -97,13 +108,9 @@ public class SimpleFinSyncService {
         return connectionRepository.findFirstByOrderByIdAsc().orElse(null);
     }
 
-    public boolean isConnected() {
-        return connectionRepository.findFirstByOrderByIdAsc().isPresent();
-    }
-
-    /** Incremental sync over the default recent window (scheduled / "Sync now"). */
+    /** Incremental sync over the default recent window ("Sync now"). */
     @Transactional
-    public ImportRun sync() {
+    public SyncResult sync() {
         // Automatic window: the import floor applies, so a first-ever sync can't
         // drag in years of history.
         return sync(defaultStart(), null, true);
@@ -115,11 +122,11 @@ public class SimpleFinSyncService {
      * the range, so the import floor is deliberately NOT applied.
      */
     @Transactional
-    public ImportRun sync(final Instant startDate, final Instant endDate) {
+    public SyncResult sync(final Instant startDate, final Instant endDate) {
         return sync(startDate, endDate, false);
     }
 
-    private ImportRun sync(final Instant startDate, final Instant endDate, final boolean enforceCutoff) {
+    private SyncResult sync(final Instant startDate, final Instant endDate, final boolean enforceCutoff) {
         final SimpleFinConnection connection = connectionRepository.findFirstByOrderByIdAsc()
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.BAD_REQUEST, "SimpleFIN is not connected"));
         final JsonNode root = objectMapper.readTree(
@@ -138,11 +145,6 @@ public class SimpleFinSyncService {
         if (!bridgeIssues.isEmpty()) {
             log.warn("SimpleFIN bridge reported issues: {}", bridgeIssues);
         }
-        final String issueSignature = BridgeIssues.signature(bridgeIssues);
-        if (BridgeIssues.shouldNotify(issueSignature, connection.getNotifiedIssues())) {
-            discordNotifier.sendSyncIssues(bridgeIssues);
-        }
-        connection.setNotifiedIssues(issueSignature);
 
         final ImportRun run = importRunRepository.save(ImportRun.builder()
                 .source(SourceType.SIMPLEFIN)
@@ -282,11 +284,11 @@ public class SimpleFinSyncService {
             }
         }
 
-        // An account the bridge never reached during this window didn't sync,
+        // An account whose data stops more than STALE_AFTER before now didn't sync,
         // whether or not the bridge bothered to say so in `errors`.
-        final List<String> stale = staleAccounts(startDate);
+        final List<String> stale = staleAccounts(Instant.now());
         if (!stale.isEmpty()) {
-            log.warn("SimpleFIN accounts with no fresh data through {}: {}", startDate, stale);
+            log.warn("SimpleFIN accounts with data older than {}: {}", STALE_AFTER, stale);
         }
 
         run.setNewCount(newCount);
@@ -306,20 +308,25 @@ public class SimpleFinSyncService {
         discordNotifier.sendImportSummary(new ImportSummary("SimpleFIN sync", newCount, reviewed, needsReview, byAccount));
         spendByCategoryMonth.forEach((key, delta) ->
                 budgetAlertService.checkAfterSpend(categoriesById.get(key.categoryId()), key.month(), delta));
-        return saved;
+        return new SyncResult(saved, bridgeIssues, stale);
     }
 
     /**
-     * Accounts whose data still doesn't reach the start of the window we just
-     * requested — the bridge either omitted them or answered with a stale
-     * balance-date. Hidden accounts count: hidden is a display choice, not a
-     * statement that the account stopped mattering.
+     * Accounts whose data reaches back more than {@link SimpleFinStatusDigest#STALE_AFTER}
+     * before {@code now} (or that never synced), each with how far the data reaches.
+     * Independent of the requested window: a bank that silently stopped delivering
+     * must show even when "Sync now" starts at its own old watermark. Hidden
+     * accounts count: hidden is a display choice, not a statement that the
+     * account stopped mattering.
      */
-    private List<String> staleAccounts(final Instant windowStart) {
+    private List<String> staleAccounts(final Instant now) {
+        final Instant cutoff = now.minus(STALE_AFTER);
         return accountRepository.findBySimplefinIdIsNotNullAndMergedIntoIsNullAndArchivedFalse().stream()
                 .filter(account -> account.getSyncedThrough() == null
-                        || account.getSyncedThrough().isBefore(windowStart))
-                .map(Account::getName)
+                        || account.getSyncedThrough().isBefore(cutoff))
+                .map(account -> account.getName() + (account.getSyncedThrough() == null
+                        ? " (never synced)"
+                        : " (data through " + DISPLAY_DAY.format(account.getSyncedThrough().atZone(DISPLAY_ZONE)) + ")"))
                 .toList();
     }
 

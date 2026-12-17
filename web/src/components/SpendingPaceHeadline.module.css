@@ -1,0 +1,25 @@
+.root {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    column-gap: 16px;
+    margin: 4px 0 8px;
+}
+
+.status {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.overBudget {
+    color: var(--error);
+}
+
+.over {
+    color: var(--warning);
+}
+
+.good {
+    color: var(--success);
+}

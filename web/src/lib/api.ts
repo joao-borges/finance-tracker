@@ -58,6 +58,7 @@ export interface Category {
     sortOrder?: number;
     archived?: boolean;
     hidden?: boolean;
+    trackPace?: boolean;
     alertThreshold?: number | null;
     groupId?: number | null;
     groupName?: string | null;
@@ -85,6 +86,30 @@ export interface DashboardSummary {
     pendingReviewCount: number;
     accountGroups: AccountGroup[];
     budgetAlerts: BudgetAlert[];
+}
+
+export interface LatestTransaction {
+    accountName: string;
+    date: string;
+}
+
+export interface SpendingPace {
+    month: string;
+    daysInMonth: number;
+    today: number;
+    trackedCategories: number;
+    planned: number;
+    actual: number;
+    expected: number;
+    /** Actual minus expected: positive = over pace. */
+    difference: number;
+    leftPerDay: number;
+    /** Running spend per day, day 1 up to today. */
+    cumulativeActual: number[];
+    /** Accounts the tracked spending comes from, the one furthest behind first. */
+    latestTransactions: LatestTransaction[];
+    uncategorizedAmount: number;
+    uncategorizedCount: number;
 }
 
 export interface AccountGroup {
@@ -400,6 +425,7 @@ export const tagsApi = {
 
 export const dashboardApi = {
     summary: () => http<DashboardSummary>("GET", "/api/dashboard/summary"),
+    spendingPace: () => http<SpendingPace>("GET", "/api/dashboard/spending-pace"),
 };
 
 export interface BudgetLine {
@@ -523,11 +549,19 @@ export interface SimpleFinHealth {
     report: string;
 }
 
+// One sync: the recorded run, plus the bridge's own error texts and the accounts
+// that got no fresh data. Not stored, so only this response carries them.
+export interface SimpleFinSync {
+    run: ImportRun;
+    bridgeIssues: string[];
+    staleAccounts: string[];
+}
+
 export const simplefinApi = {
     status: () => http<SimpleFinStatus>("GET", "/api/simplefin/status"),
     healthCheck: () => http<SimpleFinHealth>("POST", "/api/simplefin/health-check"),
     setup: (token: string) => http<SimpleFinStatus>("POST", "/api/simplefin/setup", { token }),
-    // No range = recent window (same as the daily scheduled sync). Pass from/to
+    // No range = recent window ("Sync now"). Pass from/to
     // (YYYY-MM-DD) to force a custom range.
     sync: (from?: string, to?: string) => {
         const params = new URLSearchParams();
@@ -538,7 +572,7 @@ export const simplefinApi = {
             params.set("to", to);
         }
         const qs = params.toString();
-        return http<ImportRun>("POST", `/api/simplefin/sync${qs ? `?${qs}` : ""}`);
+        return http<SimpleFinSync>("POST", `/api/simplefin/sync${qs ? `?${qs}` : ""}`);
     },
 };
 

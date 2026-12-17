@@ -30,7 +30,7 @@ CSV_FILE="${CSV_FILE:-${SCRIPT_DIR}/report.csv}"
 # match what SimpleFIN returns for the other cards). Unset = leave untouched.
 PC_BALANCE="${PC_BALANCE:-}"
 SIMPLEFIN_TOKEN="${SIMPLEFIN_TOKEN:-}"
-# Initial-load SimpleFIN window (the daily sync only pulls the recent days).
+# Initial-load SimpleFIN window ("Sync now" only pulls the recent days).
 SIMPLEFIN_FROM="${SIMPLEFIN_FROM:-2026-06-01}"
 
 # --- Desired account shape (Monarch). match=case-insensitive substring of the
@@ -86,7 +86,7 @@ if curl -sf "${BASE_URL}/api/simplefin/status" 2>/dev/null | jq -e '.connected' 
     log "Syncing SimpleFIN ..."
     sync_res="$(curl -sf -X POST "${BASE_URL}/api/simplefin/sync?from=${SIMPLEFIN_FROM}" || true)"
     if [[ -n "${sync_res}" ]]; then
-        echo "    new=$(jq -r '.newCount' <<<"$sync_res") dedup=$(jq -r '.dedupCount' <<<"$sync_res") accounts=$(jq -r '.accountCount' <<<"$sync_res")"
+        echo "    new=$(jq -r '.run.newCount' <<<"$sync_res") dedup=$(jq -r '.run.dedupCount' <<<"$sync_res") accounts=$(jq -r '.run.accountCount' <<<"$sync_res")"
     fi
 else
     log "SimpleFIN not connected — skipping sync (set SIMPLEFIN_TOKEN to connect)."

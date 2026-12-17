@@ -2,6 +2,7 @@ package ca.joaoborges.finance.transaction;
 
 import ca.joaoborges.finance.account.Account;
 import ca.joaoborges.finance.common.SourceType;
+import ca.joaoborges.finance.common.TransactionPredicates;
 import ca.joaoborges.finance.ingest.ImportRun;
 import ca.joaoborges.finance.merchant.Merchant;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -102,6 +103,43 @@ public interface TransactionRepository extends JpaRepository<Transaction, Long>,
     BigDecimal sumForCategoryInMonth(@Param("categoryId") Long categoryId,
                                      @Param("start") Instant start,
                                      @Param("end") Instant end);
+
+    /**
+     * Net budget-countable amount per UTC day over a set of categories. The day is
+     * taken at UTC inside the query: a plain cast would use the database session's
+     * timezone, which follows the JVM's.
+     */
+    @Query("SELECT new ca.joaoborges.finance.transaction.DailyNet("
+            + "CAST(function('timezone', 'UTC', t.postedAt) AS LocalDate), SUM(t.amount)) "
+            + "FROM Transaction t WHERE t.category.id IN :categoryIds "
+            + "AND t.postedAt >= :start AND t.postedAt < :end AND " + TransactionPredicates.COUNTS_IN_BUDGET
+            + " GROUP BY CAST(function('timezone', 'UTC', t.postedAt) AS LocalDate)")
+    List<DailyNet> sumByDayForCategories(@Param("categoryIds") List<Long> categoryIds,
+                                         @Param("start") Instant start,
+                                         @Param("end") Instant end);
+
+    /** Budget-countable outflows no category claims yet, so no budget line shows them. */
+    @Query("SELECT new ca.joaoborges.finance.transaction.TransactionTotal(COALESCE(SUM(t.amount), 0), COUNT(t)) "
+            + "FROM Transaction t WHERE t.category IS NULL AND t.amount < 0 "
+            + "AND t.postedAt >= :start AND t.postedAt < :end AND " + TransactionPredicates.COUNTS_IN_BUDGET)
+    TransactionTotal totalUncategorizedOutflow(@Param("start") Instant start, @Param("end") Instant end);
+
+    /**
+     * Newest listed transaction, of any kind, per on-budget active account that has
+     * budget-countable spending in one of the categories; longest behind first. Both
+     * conditions look at the same date range, so one grouped pass over it is enough.
+     */
+    @Query("SELECT new ca.joaoborges.finance.transaction.LatestTransaction("
+            + "account.name, CAST(function('timezone', 'UTC', MAX(t.postedAt)) AS LocalDate)) "
+            + "FROM Transaction t JOIN t.account account "
+            + "WHERE account.offBudget = false AND account.archived = false "
+            + "AND t.postedAt >= :start AND t.postedAt < :end AND " + TransactionPredicates.VISIBLE_IN_LIST
+            + " GROUP BY account.id, account.name "
+            + "HAVING COUNT(CASE WHEN t.category.id IN :categoryIds AND " + TransactionPredicates.COUNTS_IN_BUDGET
+            + " THEN 1 END) > 0 ORDER BY MAX(t.postedAt), account.name")
+    List<LatestTransaction> findLatestByAccountSpendingIn(@Param("categoryIds") List<Long> categoryIds,
+                                                          @Param("start") Instant start,
+                                                          @Param("end") Instant end);
 
     /**
      * Live (non-split, non-dedup), not-yet-matched transactions in a date window,

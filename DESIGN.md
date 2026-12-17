@@ -1,6 +1,6 @@
 # finance
 
-A self-hosted personal finance tracker. Auto-syncs transactions from SimpleFIN, categorizes them with merchant-match rules, and tracks monthly budgets — built from scratch, owned end to end.
+A self-hosted personal finance tracker. Syncs transactions on demand from SimpleFIN, categorizes them with merchant-match rules, and tracks monthly budgets — built from scratch, owned end to end.
 
 **Stack:** Spring Boot 4.1 (Java 25) · Spring Data JPA / Hibernate · Liquibase · PostgreSQL · React + Vite + TypeScript · Docker · `pg_dump` → NAS.
 
@@ -42,7 +42,7 @@ Deliberately narrow for phase 1. The discipline is: build the spine that handles
 
 ## Pre-flight (do before any code)
 
-**SimpleFIN coverage: ✅ confirmed.** RBC, Amex CA, PC Financial, and Wealthsimple — all four institutions in use — are supported. The auto-sync premise holds; no CSV fallback needed. Sign up at https://beta-bridge.simplefin.org/ (~$15/yr).
+**SimpleFIN coverage: ✅ confirmed.** RBC, Amex CA, PC Financial, and Wealthsimple — all four institutions in use — are supported. The sync premise holds; no CSV fallback needed. Sign up at https://beta-bridge.simplefin.org/ (~$15/yr).
 
 **Capture real payloads (now the actual first step).** Once connected, save a few raw SimpleFIN `/accounts` JSON responses to `fixtures/`. You'll build dedup, date handling, and tests against your actual data shapes — including the date/timezone formats, which stop being a guessing game once you have samples. Note any per-institution quirks: PC Financial and Wealthsimple may shape descriptors or transaction ids differently than the big banks, and that's exactly what the dedup key and merchant-match rules need to be robust against.
 
@@ -73,6 +73,7 @@ Category
   id, group_id, name, icon
   is_income (bool)     # income vs expense
   alert_threshold      # optional; monthly spend over this fires a yellow Discord alert
+  track_pace (bool)    # in the home page's spending pace chart; off by default, ignored on income
   sort_order, archived
 
 Merchant                 # canonical merchant, distinct from the raw bank descriptor
@@ -191,14 +192,14 @@ Splits never double-count because the parent (`is_split=true`) is excluded and o
 
 SimpleFIN is a thin JSON API — claim a setup token once, exchange it for a long-lived access URL, then `GET <access_url>/accounts` returns accounts (with balances) and their transactions. No need for any intermediary; the Spring Boot app calls it directly.
 
-**Implemented** in `simplefin/`: `SimpleFinClient` (claim + `fetchAccounts`, over the shared Apache-HttpClient `RestTemplate`), `SimpleFinSyncService` (`setup`/`sync`, the pipeline below), `SimpleFinScheduler` (daily at noon America/Vancouver by default — `@Scheduled` cron/zone overridable via `finance.simplefin.sync-cron`/`sync-zone`; separate bean so the `@Transactional` proxy applies), and `SimpleFinController` (`POST /api/simplefin/setup`, `GET /api/simplefin/status`, `POST /api/simplefin/sync`). The access URL is stored only in `simplefin_connection` — never returned by any endpoint or logged. The scheduled/"Sync now" run starts from the **furthest-behind account's watermark** (`accounts.synced_through`) rather than a fixed lookback — see "Per-account sync health" below (the `simplefin_id` dedup makes the overlap free); `POST /api/simplefin/sync?from=&to=` forces a custom range (used for the initial backfill and the Imports-UI range picker). `GET /api/simplefin/status` also returns `bridgeUrl` — the access URL's **origin only** (credentials and path stripped, derived in `SimpleFinStatus.of`) — which the Imports page's "Open bridge" button links to in a new tab for re-auth. **Deliberately a link, not an embed.** An iframe version was built and reverted: the bridge frames fine (no `X-Frame-Options`, no `frame-ancestors`), but its sign-in is a passkey, and WebAuthn is scoped to the top-level origin — the ceremony cannot complete in a cross-origin frame at all, so no cookie or header tweak rescues it. `fetchAccounts` sends `start-date` (and optional `end-date`) since the bridge omits transactions without a start date. Bridge-side per-connection problems (the payload's `errors` array, e.g. "Auth required") are logged, counted on the `ImportRun`, and pushed to Discord — a dead bank connection must never fail silently. Discord only hears about a **change** in the issue set (`BridgeIssues`: order-insensitive, digits masked so a countdown like "45 days" → "44 days" is the same issue; the last-sent signature lives in `simplefin_connection.notified_issues` and clears on a clean run so a recurrence alerts again). The bridge repeats a standing warning on every sync, and a daily repeat of the same alert trains you to ignore it; the log and the run's error count still record every occurrence.
+**Implemented** in `simplefin/`: `SimpleFinClient` (claim + `fetchAccounts`, over the shared Apache-HttpClient `RestTemplate`), `SimpleFinSyncService` (`setup`/`sync`, the pipeline below), and `SimpleFinController` (`POST /api/simplefin/setup`, `GET /api/simplefin/status`, `POST /api/simplefin/sync`). The access URL is stored only in `simplefin_connection` — never returned by any endpoint or logged. **There is deliberately no scheduled sync:** the banks have to be re-authenticated at the bridge by hand before a sync can work, so an unattended daily run only failed. "Sync now" starts from the **furthest-behind account's watermark** (`accounts.synced_through`) rather than a fixed lookback — see "Per-account sync health" below (the `simplefin_id` dedup makes the overlap free); `POST /api/simplefin/sync?from=&to=` forces a custom range (used for the initial backfill and the Imports-UI range picker). `GET /api/simplefin/status` also returns `bridgeUrl` — the access URL's **origin only** (credentials and path stripped, derived in `SimpleFinStatus.of`) — which the Imports page's "Open bridge" button links to in a new tab for re-auth. **Deliberately a link, not an embed.** An iframe version was built and reverted: the bridge frames fine (no `X-Frame-Options`, no `frame-ancestors`), but its sign-in is a passkey, and WebAuthn is scoped to the top-level origin — the ceremony cannot complete in a cross-origin frame at all, so no cookie or header tweak rescues it. `fetchAccounts` sends `start-date` (and optional `end-date`) since the bridge omits transactions without a start date. Bridge-side per-connection problems (the payload's `errors` array, e.g. "Auth required") are logged, counted on the `ImportRun`, and returned by the sync call together with the accounts whose data is more than 48 hours old, each with how far it reaches (`SimpleFinSyncDto`), which the Imports page shows as a warning — a dead bank connection must never fail silently. The texts are not stored; the import history keeps only the `PARTIAL` status and the issue count.
 
-### Sync flow (cron, daily at noon)
+### Sync flow (on demand)
 1. `GET /accounts?start-date=<epoch>` with the stored access URL.
 2. For each account → upsert; update `balance`, `balance_date`, `last_synced_at`.
 3. For each transaction in the payload:
    - **Skip if pending.** Posted-only. (SimpleFIN flags pending; drop those.)
-   - **Skip if below the import floor** (`common/ImportCutoff`, `finance.import.min-posted-date`) — applies to this automatic window only, so the boundary day can't leak pre-cutoff history. Operator-initiated imports (CSV upload, explicit `from`/`to` range, manual entry) bypass the floor: the operator chose the range, and silently dropping their rows reads as a bug rather than a guard.
+   - **Skip if below the import floor** (`common/ImportCutoff`, `finance.import.min-posted-date`) — applies to the "Sync now" window only, so the boundary day can't leak pre-cutoff history. Imports with an operator-chosen range (CSV upload, explicit `from`/`to` range, manual entry) bypass the floor: the operator chose the range, and silently dropping their rows reads as a bug rather than a guard.
    - Build `dedup_key = simplefin_id + ':' + posted_ts`.
    - **Dedup decision** (see below).
    - If new → insert, `category_id = null`, `needs_review = true`.
@@ -207,7 +208,7 @@ SimpleFIN is a thin JSON API — claim a setup token once, exchange it for a lon
 5. Fire notification events (needs-review count, large transactions, budget thresholds, import summary).
 6. Write the `ImportRun` row.
 
-SimpleFIN Bridge rate-limits to ~24 requests/day, so a daily sync is comfortably within budget; don't poll hot.
+SimpleFIN Bridge rate-limits to ~24 requests/day, so manual syncs are comfortably within budget; don't poll hot.
 
 ### Per-account sync health
 A fixed sync window silently loses data, and did: an Amex connection sat dead at
@@ -226,6 +227,15 @@ requested again and the gap was permanent. Two causes, both fixed:
   range import. `last_synced_at` ("we asked") stays separate from
   `synced_through` ("the data is good") precisely because the first remains true
   while a connection is dead.
+- **"Stale" is judged against now, not against the window.** After every sync
+  (whether "Sync now" or a range import) an account is listed as stale when its
+  `synced_through` is null or more than 48 hours old (`SimpleFinStatusDigest.STALE_AFTER`,
+  shared with the health check). Judging against the window start missed a bank
+  that silently stopped delivering: "Sync now" starts at the furthest-behind
+  watermark, so that account always sat inside the window until it was 40+ days
+  behind. Each entry says how far the data reaches ("Amex Cobalt (data through
+  Dec 12)", or "(never synced)"; dates in America/Vancouver), and any stale
+  account makes the run `PARTIAL`.
 
 `SyncWindow` owns the clamping and is pure, so it is tested without a bridge or a
 database: it starts `MIN_OVERLAP` (2 days) *behind* the watermark, and never later
@@ -250,7 +260,7 @@ exceeds three days.
 ### Dedup (soft, restorable)
 The job isn't "are these similar" — it's "did this exact record come back on the next overlapping sync." Two tiers:
 
-- **Has `simplefin_id`:** key is `id + posted_ts`. If it already exists → it's a literal re-import from the overlapping window → **skip silently**. (Don't quarantine these; with a daily sync the overlapping window re-sends every transaction — pure noise.)
+- **Has `simplefin_id`:** key is `id + posted_ts`. If it already exists → it's a literal re-import from the overlapping window → **skip silently**. (Don't quarantine these; every sync re-sends the transactions in the overlapping window — pure noise.)
 - **Unknown `simplefin_id` but content hash collides with a live row:** a re-import under a **rotated id** — a bridge reconnect regenerates every account and transaction id. → **quarantine** (`is_dedup = true`, restorable), saved *with* the new id so the next sync skips it at tier 1. Each old transaction quarantines exactly once. Hashes are snapshotted before the run, so same-day identical legitimate charges within one payload all survive.
 - **No `simplefin_id` (rare) / CSV:** fall back to a content hash of `merchant + amount + account + date`. If that collides with a recent transaction → **quarantine**: insert with `is_dedup = true` so it's hidden but restorable. This is the case your soft-dedup instinct is actually for — the genuinely ambiguous one.
 - **Statement hash (both paths):** a second key over the RAW statement text (`ContentHashing.ofStatement` — lowercase, alphanumerics only) computed from the bridge `description` on SimpleFIN rows and from the CSV description on CSV rows. It bridges the gap the merchant hash cannot: SimpleFIN's payee is a derived pretty name ("Starbucks") while a CSV carries the raw descriptor ("STARBUCKS 8007827282 800-782-7282"). Either key colliding with a live row → quarantine. This is what lets one account ingest from **CSV and SimpleFIN simultaneously** without duplication (e.g. filling a stalled bridge feed from a bank export).
@@ -367,7 +377,7 @@ descriptor) in the list's inline merchant select.
 
 When no rule matches an imported transaction, `discovery/` asks Claude, with web search, which merchant it is. If the answer is beyond doubt, the merchant is created (or an existing one reused) and linked. Off unless `ANTHROPIC_API_KEY` is set.
 
-- **Trigger.** Every import: SimpleFIN (scheduled, "Sync now", date range) and CSV. Manual entry is left out. `MerchantDiscoveryTrigger` takes the new rows `RuleEngine.categorize` returned no rule for (so not duplicates, not off-budget accounts), drops those paired as transfers once the whole import is done, and publishes an event. It is handled **after commit** on one background thread, so a lookup can't delay or fail an import.
+- **Trigger.** Every import: SimpleFIN ("Sync now", date range) and CSV. Manual entry is left out. `MerchantDiscoveryTrigger` takes the new rows `RuleEngine.categorize` returned no rule for (so not duplicates, not off-budget accounts), drops those paired as transfers once the whole import is done, and publishes an event. It is handled **after commit** on one background thread, so a lookup can't delay or fail an import.
 - **Data sent.** The raw statement text, plus the source's payee name when it differs. Never the amount, date or account. Person-to-person and bank-internal text (e-transfers, transfers, bill and card payments, payroll, deposits, interest, fees, cash, cheques) is recognized locally by `MerchantlessDescriptors` and never sent, since it can contain people's names.
 - **The call.** `POST /v1/messages` over the `slowResponseRestTemplate` bean (5-minute response timeout). The answer arrives as the input of a strict `report_merchant` tool, because the API refuses structured output together with web search citations.
 - **Gate** (`MerchantGate`, pure). The model saying "found" is not enough: the website's host must be the host, a parent or a subdomain of a page the searches of that same lookup returned. A wrong link is worse than none. A page on a social or directory platform (Facebook, Yelp, Google and so on) is refused too, since it is not the merchant's own site; a bare platform front page is still accepted.
@@ -500,6 +510,19 @@ Pull `balance` + `balance_date` from SimpleFIN and display them. That's the whol
 
 Group the dashboard like the screenshot: Cash, Credit Cards, Loans. Respect `hidden`.
 
+### Spending pace
+
+The home page opens with the current month's **expected versus actual** spending, so overspending shows up mid-month instead of after it. It covers only the categories flagged `track_pace` (the chart icon on the Categories page, off by default), because a fixed bill such as rent would make the line jump. `SpendingPaceService` loads the data and `SpendingPaceCalculator` holds the arithmetic:
+
+- **Planned** = this month's budget rows of the tracked, non-archived expense categories. Hidden ones count; a one-time category counts in its own month only.
+- **Expected by day d** = planned × d / days in the month.
+- **Actual** = running net spend per posted day, using `COUNTS_IN_BUDGET`, so refunds lower it and the total equals the budget page's actual for the same categories (with *Show hidden* on).
+- **Left per day** = (planned − actual) / days left including today, rounded down, never below 0.
+
+Posted days and month boundaries are UTC, as in the budget. Only "today" comes from America/Vancouver, so the chart doesn't move to tomorrow in the evening. Anything posted after today in the month counts on today's point, which keeps the total equal to the budget page.
+
+The caption shows how current the chart is, one date per account, because one date for all would hide a lagging card. It lists each on-budget, non-archived account with budget-countable spending in a tracked category this month up to today, with the date of its newest listed transaction of any kind, oldest date first. Rows posted after today are ignored there, so a future-dated entry can't make an account look current. The caption also shows the month's uncategorized outflows, which no category line includes.
+
 ---
 
 ## Notifications (Discord)
@@ -508,9 +531,10 @@ Group the dashboard like the screenshot: Cash, Credit Cards, Loans. Respect `hid
 
 **What fires:**
 - **Import summary** — after every import (`IngestService`): file, total imported, per-account breakdown, reviewed-vs-needs-review split.
-- **SimpleFIN health check** — on demand only, from the "Health check" button on the Imports page (`POST /api/simplefin/health-check`): the last sync's outcome plus any linked account whose bridge balance feed is >48h stale. Green when everything is fresh, yellow otherwise. **There is deliberately no scheduled digest.** A daily 10:00 version existed and was removed: the bridge reports a connection as healthy while its auth is already dead — the failure only surfaces when an import actually shuffles the connections — so a daily green message was noise that also taught us to ignore the yellow ones.
 - **Over budget (red embed)** — when categorized spend crosses a category's monthly budget, with the category, the month's spend, and the overflow amount.
 - **Threshold reached (yellow embed)** — when monthly spend crosses a category's configured `alert_threshold`.
+
+**SimpleFIN connection problems do not go to Discord.** They are shown on the Imports page, where they can be acted on: after a sync (see "SimpleFIN Ingestion") and from the "Health check" button (`POST /api/simplefin/health-check`), a live probe reporting the bridge's issues, any account whose balance feed is >48h stale, and the last sync's outcome. A healthy report is not proof: the bridge can report a connection as healthy while its auth is already dead, and the failure only surfaces when an import actually uses the connection.
 
 Budget/threshold alerts are driven by `budget/BudgetAlertService.checkAfterSpend`, called from the ingest loop and from inline categorization; it alerts **only on the crossing** (compares spend before vs after the change) so it never re-alerts a category that was already over. All sent fire-and-forget over the shared Apache-HttpClient `RestTemplate` (wrapped in `CompletableFuture.runAsync`) so a slow/broken webhook never blocks ingestion.
 
@@ -533,7 +557,7 @@ The data set grows indefinitely on **one table only** — `transactions`. Everyt
 ### Indexes (tuned to actual query shapes; not blanket-added)
 Indexing has a write cost, and the import path is the write-heavy part, so each index is justified against a real query. On `transactions`:
 - `(account_id)`, `(posted_at)`, `(content_hash)`, `(dedup_key)`, `(merchant_id)` — single-column, from the initial schema (FK navigation, recency sort, dedup lookups).
-- **`(category_id, posted_at)`** composite — the budget "actual spend" query filters by category and a month range; the composite serves that range scan *and* category-only lookups (leading column). Replaced the standalone `category_id` index.
+- **`(category_id, posted_at)`** composite — the budget "actual spend" query filters by category and a month range; the composite serves that range scan *and* category-only lookups (leading column). The spending pace queries (daily sums, uncategorized outflow) use it too; the per-account latest dates read one month off `(posted_at)`. Replaced the standalone `category_id` index.
 - **Partial `(posted_at) WHERE needs_review AND NOT is_split AND NOT is_dedup`** — the review queue/count runs on every dashboard load; a partial index over just the review rows stays tiny as the table grows.
 
 Deliberately **not** added (verified unnecessary at current scale): a "visible" partial on `posted_at` (the plain `posted_at` index already serves recency; split/dedup removes only a few rows) and a `category_id IS NULL` index (retroactive rule apply is a rare manual action — a scan is acceptable). Revisit with `EXPLAIN ANALYZE` once there's real volume.
@@ -609,6 +633,7 @@ POST   /logout                            # end session
 
 # Dashboard
 GET    /api/dashboard/summary             # account groups, review count, budget alerts
+GET    /api/dashboard/spending-pace       # current month: expected vs actual for the track_pace categories
 
 # Budgets
 GET    /api/budgets/:month/summary        # planned vs actual vs remaining, grouped
@@ -649,7 +674,7 @@ Test a restore once before trusting it. An untested backup isn't a backup.
 ```
 finance/
 ├── README.md
-├── docker-compose.yml                # api, db, web, cron, backup
+├── docker-compose.yml                # api, db, web, backup
 ├── .env.example
 ├── fixtures/                         # real SimpleFIN payloads + sample bank CSVs for tests
 ├── api/                              # Spring Boot 4.1
@@ -661,7 +686,7 @@ finance/
 │       ├── category/
 │       ├── budget/
 │       ├── rule/                    # match + retroactive apply
-│       ├── simplefin/               # client, sync job, payload mapping
+│       ├── simplefin/               # client, on-demand sync, payload mapping
 │       ├── csv/                     # per-format parsers (Simple/Amex/RBC/PC) → ParsedTransaction
 │       ├── webhook/                 # dispatcher + discord formatter
 │       ├── match/                   # transfer/refund matching: service, suggestions, controller
@@ -682,7 +707,7 @@ finance/
 
 1. **Capture real SimpleFIN payloads** into `fixtures/` (coverage already confirmed). Grab a few bank CSV exports too. Build everything downstream against these.
 2. Spring Boot skeleton + Postgres + Liquibase changelog for the schema above. Docker compose up.
-3. SimpleFIN client + sync job + the shared ingest pipeline (dedup → rules → review). Run against real payloads in `fixtures/`. This is the spine — get dedup right here, with tests, before building UI on top.
+3. SimpleFIN client + sync + the shared ingest pipeline (dedup → rules → review). Run against real payloads in `fixtures/`. This is the spine — get dedup right here, with tests, before building UI on top.
 4. Transactions list + categorize action (the shared flag predicate lives here).
 5. Categories + groups CRUD.
 6. Rules engine + retroactive apply.

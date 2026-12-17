@@ -13,7 +13,6 @@ import org.springframework.web.client.RestTemplate;
 
 import java.math.BigDecimal;
 import java.text.NumberFormat;
-import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
@@ -31,7 +30,6 @@ public class DiscordNotifier {
     private static final NumberFormat MONEY = NumberFormat.getCurrencyInstance(Locale.CANADA);
     private static final int RED = 0xE53935;
     private static final int YELLOW = 0xF1C40F;
-    private static final int GREEN = 0x2ECC71;
 
     private final RestTemplate restTemplate;
     private final String webhookUrl;
@@ -55,19 +53,6 @@ public class DiscordNotifier {
         sendEmbed("🔴 Over budget: " + category, RED,
                 "Spent " + money(spent) + " of " + money(planned) + " budgeted for " + month
                         + " (over by " + money(spent.subtract(planned)) + ").");
-    }
-
-    /** On-demand SimpleFIN health check — green when everything is fresh, yellow otherwise. */
-    public void sendHealthStatus(final String description, final boolean healthy) {
-        sendEmbed(healthy ? "🟢 SimpleFIN health check" : "🟡 SimpleFIN health check", healthy ? GREEN : YELLOW,
-                description);
-    }
-
-    /** Yellow alert: the SimpleFIN bridge reported connection problems during a sync. */
-    public void sendSyncIssues(final List<String> issues) {
-        sendEmbed("🔶 SimpleFIN needs attention", YELLOW,
-                String.join("\n", issues)
-                        + "\nRe-connect at the SimpleFIN bridge, then run a range import to catch up.");
     }
 
     /** Yellow alert: a category's monthly spend crossed its configured threshold. */

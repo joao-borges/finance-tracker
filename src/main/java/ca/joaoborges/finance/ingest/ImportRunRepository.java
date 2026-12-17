@@ -11,7 +11,7 @@ import java.util.List;
 @RepositoryRestResource(exported = false)
 public interface ImportRunRepository extends JpaRepository<ImportRun, Long> {
 
-    /** Latest run for a source (the daily status digest). */
+    /** Latest run for a source (the on-demand health check). */
     Optional<ImportRun> findFirstBySourceOrderByStartedAtDesc(SourceType source);
 
     List<ImportRun> findAllByOrderByStartedAtDesc();

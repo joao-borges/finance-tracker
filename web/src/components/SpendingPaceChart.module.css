@@ -1,0 +1,94 @@
+.container {
+    min-height: 240px;
+    margin-bottom: 8px;
+}
+
+.chart {
+    display: block;
+    font-size: 12px;
+    /* Dragging across reads the chart; vertical swipes still scroll the page. */
+    touch-action: pan-y;
+}
+
+.chart:focus {
+    outline: none;
+}
+
+.chart:focus-visible {
+    outline: 2px solid var(--color-primary);
+    border-radius: var(--radius-xs);
+}
+
+.grid {
+    stroke: var(--border);
+    stroke-width: 1;
+}
+
+.amountTick,
+.dayTick {
+    fill: var(--text-secondary);
+    font-variant-numeric: tabular-nums;
+}
+
+.amountTick {
+    text-anchor: end;
+}
+
+.dayTick,
+.todayLabel {
+    text-anchor: middle;
+}
+
+.today {
+    stroke: var(--text-secondary);
+    stroke-width: 1;
+}
+
+.todayLabel {
+    fill: currentColor;
+    font-weight: 600;
+}
+
+.expected {
+    stroke: var(--text-secondary);
+    stroke-width: 1.5;
+    stroke-dasharray: 6 4;
+}
+
+.actual {
+    fill: none;
+    stroke: var(--color-primary);
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.actualEnd {
+    fill: var(--color-primary);
+    stroke: var(--surface);
+    stroke-width: 2;
+}
+
+/* The surface-colored outline keeps a label readable where a line passes behind it. */
+.expectedLabel,
+.actualLabel,
+.actualLabelEnd {
+    paint-order: stroke;
+    stroke: var(--surface);
+    stroke-width: 4px;
+    stroke-linejoin: round;
+}
+
+.expectedLabel {
+    fill: var(--text-secondary);
+}
+
+.actualLabel,
+.actualLabelEnd {
+    fill: currentColor;
+    font-weight: 600;
+}
+
+.actualLabelEnd {
+    text-anchor: end;
+}

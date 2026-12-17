@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-A self-hosted personal finance tracker. Auto-syncs transactions from **SimpleFIN**, categorizes them with a merchant-match rules engine, and tracks monthly budgets. CSV import is a fallback source feeding the *same* ingest pipeline (dedup → rules → review).
+A self-hosted personal finance tracker. Syncs transactions on demand from **SimpleFIN**, categorizes them with a merchant-match rules engine, and tracks monthly budgets. CSV import is a fallback source feeding the *same* ingest pipeline (dedup → rules → review).
 
 **`DESIGN.md` is the design source of truth** — scope, data model, the flag-semantics table, dedup tiers, and build order all live there. Read it before making design decisions; this file only covers *how* to write code in the repo.
 
@@ -46,7 +46,7 @@ IDE runs stay fast and node-free — only `mvn package` builds the UI (skip it w
 API from a single process on :8080; in dev the Vite server on :3000 proxies
 `/api` to the backend.
 
-**Import floor.** `finance.import.min-posted-date` (`IMPORT_MIN_POSTED_DATE` env, ISO date, UTC) applies **only to the automatic SimpleFIN sync window** (`common/ImportCutoff`), so a first-ever sync can't drag in years of history. Operator-initiated imports deliberately ignore it — CSV uploads, explicit SimpleFIN date-range imports, and manual entry — because the operator already chose the range and silently dropping hand-picked rows reads as a bug. Blank = no floor.
+**Import floor.** `finance.import.min-posted-date` (`IMPORT_MIN_POSTED_DATE` env, ISO date, UTC) applies **only to the "Sync now" SimpleFIN window** (`common/ImportCutoff`), so a first-ever sync can't drag in years of history. Imports where the operator picks the rows or the range deliberately ignore it — CSV uploads, explicit SimpleFIN date-range imports, and manual entry — because the operator already chose the range and silently dropping hand-picked rows reads as a bug. Blank = no floor.
 
 **Bootstrap.** `scripts/initial-setup.sh` is an idempotent, re-runnable bootstrap that drives a *running* instance over its REST API: optional SimpleFIN connect+sync, PC Financial CSV import, account shaping (rename/type/logo/merge/hide), and the initial monthly budget. Needs `curl` + `jq`.
 
@@ -60,13 +60,13 @@ The Spring Boot app is the project root; `web/` holds the React UI. Java package
 - **`category/`** — categories + category groups.
 - **`budget/`** — monthly budgets + planned-vs-actual summary math.
 - **`rule/`** — merchant-match evaluation + retroactive apply.
-- **`simplefin/`** — client, sync job, payload mapping.
+- **`simplefin/`** — client, on-demand sync (no schedule), payload mapping.
 - **`csv/`** — per-format parsers (`SimpleCsvParser`, `AmexCsvParser`, `RbcCsvParser`, `PcFinancialCsvParser`) → `ParsedTransaction`; `CsvImportController`.
 - **`filter/`** — `SavedFilter` (named shared transactions filters).
 - **`webhook/`** — `DiscordNotifier` (Discord-only, fire-and-forget; fires after each import).
 - **`merchant/`** — canonical merchants + favicon (logo) resolution.
 - **`discovery/`** — Claude (web search) merchant lookup for imported rows no rule matched: `MerchantDiscoveryTrigger` (called by both import paths) → event after commit → one background thread → `MerchantGate` → link. Answers are remembered in `merchant_lookups`. Off without `ANTHROPIC_API_KEY`. See DESIGN.md "Merchant discovery".
-- **`dashboard/`** — landing-page summary (account groups, review count, budget alerts).
+- **`dashboard/`** — landing-page summary (account groups, review count, budget alerts) and the spending pace chart (expected vs actual for `trackPace` categories). See DESIGN.md "Spending pace".
 - **`match/`** — transfer/refund matching (`MatchingService`): pairs legs (`matched_with_id`/`match_type`), auto-applies high-confidence, proposes `MatchSuggestion`s; runs in the ingest pipeline after rules. See DESIGN.md "Matching".
 - **`seed/`** — `DataSeeder` (an idempotent `ApplicationRunner`) that ensures category groups, categories, merchants, and rules from an optional personal seed file exist at startup. The file is personal and does NOT ship with the repo: point `finance.seed.file` (env `FINANCE_SEED_FILE`) at it, or bake it into the classpath at `seed/seed-data.json`; with neither, seeding is skipped.
 - **`amazon/`** — Amazon order details from the browser extension (sources in `src/main/resources/amazon-extension/`, zipped on download by `ExtensionPackager`): orders, items, invoice charges, and `AmazonChargeMatcher` linking each charge to its bank transaction. See DESIGN.md "Amazon order details".
@@ -110,7 +110,7 @@ The entire codebase (Java and the TypeScript in `web/`) is **English-only** — 
 - **No confirmation comments.** Don't add a comment whose only purpose is to note that one of these rules was followed.
 - **Clean up what you touch.** If a change introduces a new warning (compiler, etc.), fix it in the same change — don't defer it. Does not extend to pre-existing issues you weren't asked to touch.
 - **Frontend (`web/`):** function components + arrow callbacks. **One React component per file** — a file exports exactly one component (named after the file). Extract reusable pieces (rows, cards, filter bars, modals, avatars) into their own files under `components/` to keep page files small and focused; pages should orchestrate, not inline large JSX trees. Shared non-component helpers (formatters, etc.) live in `lib/`.
-- **No inline CSS — CSS Modules only.** No `sx={{…}}` (MUI) and no `style={{…}}` (antd/DOM) style objects. Each component has a co-located `<Component>.module.css`; import it (`import styles from "./X.module.css"`) and reference classes via `className`. Non-style props (`color=`, `variant=`, `align=`, `size=`, antd numeric `width=`) are fine — they're not inline CSS. Cross-cutting classes (ellipsis, nowrap, secondary text, signed-money colors, icon rows, full-width inputs) live once in `styles/shared.module.css` and are reused — never duplicate them per component. **Never hardcode colors:** use the semantic theme variables in `index.css` (`--text-secondary`, `--error`, `--success`, `--warning`, `--border`, `--color-primary`), which `theme/AppTheme` flips for dark mode (via `data-theme` on `<html>`) and points at the selected accent. Convert conditional color logic to a conditional `className`, not a style object.
+- **No inline CSS — CSS Modules only.** No `sx={{…}}` (MUI) and no `style={{…}}` (antd/DOM) style objects. Each component has a co-located `<Component>.module.css`; import it (`import styles from "./X.module.css"`) and reference classes via `className`. Non-style props (`color=`, `variant=`, `align=`, `size=`, antd numeric `width=`) are fine — they're not inline CSS. Cross-cutting classes (ellipsis, nowrap, secondary text, signed-money colors, icon rows, full-width inputs) live once in `styles/shared.module.css` and are reused — never duplicate them per component. **Never hardcode colors:** use the semantic theme variables in `index.css` (`--text-secondary`, `--error`, `--success`, `--warning`, `--border`, `--surface`, `--color-primary`), which `theme/AppTheme` flips for dark mode (via `data-theme` on `<html>`) and points at the selected accent. Convert conditional color logic to a conditional `className`, not a style object.
 
 ## Testing
 

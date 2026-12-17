@@ -14,6 +14,7 @@ public record CategoryDto(
         Integer sortOrder,
         Boolean archived,
         Boolean hidden,
+        Boolean trackPace,
         BigDecimal alertThreshold,
         Long groupId,
         String groupName) {

@@ -4,7 +4,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Buy Me a Coffee](https://img.shields.io/badge/Buy%20me%20a%20coffee-%E2%98%95-ffdd00)](https://buymeacoffee.com/joaoborges)
 
-A self-hosted personal finance tracker. Auto-syncs transactions from
+A self-hosted personal finance tracker. Syncs transactions from
 [SimpleFIN](https://beta-bridge.simplefin.org/), categorizes them with a
 merchant-match rules engine, matches transfers/refunds, and tracks monthly
 budgets. CSV import is a first-class fallback source feeding the same pipeline
@@ -88,8 +88,8 @@ Hibernate is `validate`-only, so entity/schema drift fails fast at boot.
 | `SPRING_PROFILES_ACTIVE` | `oauth` enables Google sign-in (recommended for anything exposed) |
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | Your Google OAuth client (required with the `oauth` profile) |
 | `FINANCE_AUTH_ALLOWED_EMAILS` | Comma-separated Google emails allowed to sign in — **fail-closed**: an empty allowlist rejects everyone |
-| `IMPORT_MIN_POSTED_DATE` | Optional floor (ISO date, UTC) for the **automatic** sync window only; CSV uploads, explicit date-range imports, and manual entry ignore it |
-| `DISCORD_WEBHOOK_URL` | Optional Discord webhook for import summaries, budget alerts, and SimpleFIN connection warnings |
+| `IMPORT_MIN_POSTED_DATE` | Optional floor (ISO date, UTC) for the **Sync now** window only; CSV uploads, explicit date-range imports, and manual entry ignore it |
+| `DISCORD_WEBHOOK_URL` | Optional Discord webhook for import summaries and budget alerts |
 | `ANTHROPIC_API_KEY` | Optional Claude API key (billed by Anthropic) for merchant discovery: an imported transaction no rule matched has its statement text looked up on the web and, when the merchant is beyond doubt, linked to it. Only the statement text is sent. Needs web search, which is on for an organization unless an admin turned it off in the Claude Console. Blank = off |
 | `FINANCE_DISCOVERY_MODEL` | Optional Claude model for those lookups (default `claude-sonnet-5-5`) |
 | `FINANCE_DISCOVERY_MAX_LOOKUPS` | Optional cap on API lookups per import (default `100`); remembered answers are free and do not count |
@@ -114,11 +114,11 @@ UI by design — the allowlist **is** the user list: add an email, restart, done
 2. In the app: **Imports → SimpleFIN → paste a setup token → Connect**. The
    token is exchanged once for a long-lived access URL stored only in the
    database — treat the database accordingly.
-3. Syncs run daily at noon America/Vancouver by default
-   (`finance.simplefin.sync-cron` / `finance.simplefin.sync-zone` to override)
-   with a 7-day lookback. **Sync now** and a custom **date-range import** live
-   on the same page. Bridge-side connection problems ("Auth required") are
-   logged, counted on the import run, and pushed to Discord if configured.
+3. Nothing syncs on its own: use **Sync now** (picks up from where the data of
+   the furthest-behind account stops) or a custom **date-range import**, both on
+   the same page. Bridge-side connection problems ("Auth required") and accounts
+   with no fresh data are shown there after the sync, logged, and mark the
+   import run as partial.
 4. **Open bridge** links straight to the SimpleFIN site (the origin of your own
    access URL, so a self-hosted bridge is honoured) for re-authenticating a
    bank connection. It opens in a new tab on purpose: an embedded version was

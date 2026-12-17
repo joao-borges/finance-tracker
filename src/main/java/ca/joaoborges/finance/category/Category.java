@@ -78,6 +78,14 @@ public class Category {
     @Column(nullable = false)
     private boolean hidden = false;
 
+    /**
+     * Counted in the home page's spending pace chart. Meant for day-to-day
+     * spending; a fixed bill would make the line jump. Ignored on income categories.
+     */
+    @Builder.Default
+    @Column(name = "track_pace", nullable = false)
+    private boolean trackPace = false;
+
     /** Optional monthly spend threshold; crossing it fires a yellow Discord alert. */
     @Column(name = "alert_threshold", precision = 19, scale = 4)
     private BigDecimal alertThreshold;

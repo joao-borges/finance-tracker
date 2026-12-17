@@ -65,9 +65,9 @@ schema, runs the migrations and loads their seed data.
    - `ALTER SCHEMA public RENAME TO tenant_joao; CREATE SCHEMA public;`
    - Liquibase's `databasechangelog` moves along, so nothing re-runs.
 4. **Background jobs run once per user.**
-   - `SimpleFinScheduler` loops over users, setting `TenantContext` around each sync.
-     Each user connects their own SimpleFIN token; `SimpleFinConnection` already
-     lives in per-user tables.
+   - SimpleFIN syncs need no job: they only run from a signed-in user's request, so
+     the tenant is already set. Each user connects their own SimpleFIN token;
+     `SimpleFinConnection` already lives in per-user tables.
    - `DiscordNotifier` posts to the webhook of the user whose import ran.
      Capture the URL before `runAsync`, because the ThreadLocal doesn't follow the task.
    - `DataSeeder` runs for each new tenant with that user's seed file.
@@ -80,7 +80,6 @@ schema, runs the migrations and loads their seed data.
    - Any Spring `@Cacheable` app-level caches must include the tenant in their key.
 6. **Isolation tests.**
    - Write as tenant A, read as tenant B → empty.
-   - The scheduler covers every tenant.
    - A request with no tenant fails.
    - Migrating a new tenant creates the full schema.
 

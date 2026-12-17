@@ -3,7 +3,6 @@ package ca.joaoborges.finance.simplefin;
 import ca.joaoborges.finance.common.SourceType;
 import ca.joaoborges.finance.ingest.ImportRun;
 import ca.joaoborges.finance.ingest.ImportRunRepository;
-import ca.joaoborges.finance.webhook.DiscordNotifier;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -32,21 +31,21 @@ import java.util.List;
 @Slf4j
 public class SimpleFinStatusDigest {
 
-    private static final Duration STALE_AFTER = Duration.ofHours(48);
+    /** How far behind now an account's data may be before it counts as stale; also used by the sync result. */
+    static final Duration STALE_AFTER = Duration.ofHours(48);
     private static final DateTimeFormatter DAY = DateTimeFormatter.ofPattern("MMM d, HH:mm");
 
     private final SimpleFinConnectionRepository connectionRepository;
     private final SimpleFinClient simpleFinClient;
     private final ObjectMapper objectMapper;
     private final ImportRunRepository importRunRepository;
-    private final DiscordNotifier discordNotifier;
 
     /** Outcome of one health check — what the on-demand endpoint returns. */
     public record Result(boolean healthy, String report) {
     }
 
     @Transactional(readOnly = true)
-    public Result send() {
+    public Result check() {
         final SimpleFinConnection connection = connectionRepository.findFirstByOrderByIdAsc().orElse(null);
         if (connection == null) {
             return new Result(false, "SimpleFIN is not connected.");
@@ -59,9 +58,7 @@ public class SimpleFinStatusDigest {
             root = objectMapper.readTree(simpleFinClient.fetchBalances(connection.getAccessUrl()));
         } catch (final RuntimeException unreachable) {
             log.warn("SimpleFIN health check: bridge unreachable: {}", unreachable.getMessage());
-            final Result down = new Result(false, "Bridge unreachable: " + unreachable.getMessage());
-            discordNotifier.sendHealthStatus(down.report(), false);
-            return down;
+            return new Result(false, "Bridge unreachable: " + unreachable.getMessage());
         }
 
         final List<String> issues = new ArrayList<>();
@@ -111,7 +108,6 @@ public class SimpleFinStatusDigest {
 
         final boolean healthy = issues.isEmpty() && stale.isEmpty();
         log.info("SimpleFIN health check (healthy={}): {}", healthy, body.toString().replace('\n', ' '));
-        discordNotifier.sendHealthStatus(body.toString(), healthy);
         return new Result(healthy, body.toString());
     }
 

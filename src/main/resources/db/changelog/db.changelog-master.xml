@@ -34,5 +34,7 @@
     <include file="changes/027-saved-filter-excluded.xml" relativeToChangelogFile="true"/>
     <include file="changes/028-budget-template.xml" relativeToChangelogFile="true"/>
     <include file="changes/029-merchant-lookups.xml" relativeToChangelogFile="true"/>
+    <include file="changes/030-drop-simplefin-notified-issues.xml" relativeToChangelogFile="true"/>
+    <include file="changes/031-category-track-pace.xml" relativeToChangelogFile="true"/>
 
 </databaseChangeLog>

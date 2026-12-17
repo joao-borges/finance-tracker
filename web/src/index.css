@@ -34,6 +34,8 @@ body {
     --success: #2e7d32;
     --warning: #ed6c02;
     --border: rgba(0, 0, 0, 0.12);
+    /* The card/page background, for marks and labels that need to sit clear of it. */
+    --surface: #ffffff;
     --color-primary: #1677ff;
 
     /*
@@ -64,6 +66,7 @@ body {
     --success: #66bb6a;
     --warning: #ffa726;
     --border: rgba(255, 255, 255, 0.16);
+    --surface: #121212;
 
     /* Dark surfaces need a deeper shadow to read as lifted at all. */
     --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4), 0 1px 3px rgba(0, 0, 0, 0.3);

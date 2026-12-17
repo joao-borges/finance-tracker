@@ -18,9 +18,14 @@ export function browserTimeZone(): string {
     return Intl.DateTimeFormat().resolvedOptions().timeZone;
 }
 
-export function formatMoney(value: number | null | undefined, currency = "CAD"): string {
+export function formatMoney(value: number | null | undefined, currency = "CAD", fractionDigits?: number): string {
     if (value === null || value === undefined) {
         return "—";
     }
-    return value.toLocaleString(undefined, { style: "currency", currency });
+    return value.toLocaleString(undefined, {
+        style: "currency",
+        currency,
+        minimumFractionDigits: fractionDigits,
+        maximumFractionDigits: fractionDigits,
+    });
 }
