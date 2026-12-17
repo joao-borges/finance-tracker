@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Redeploy finance-tracker to a remote docker host: sync source + rebuild/restart
-# the containers via docker-compose.prod.yml. Secrets live only in the server's
+# the containers via docker-compose.prod.yml. Files deleted here are deleted there
+# too (excluded paths are left alone). Secrets live only in the server's
 # <DEST>/.env (never synced). Put your reverse proxy in front of 127.0.0.1:8080.
 #
 #   SERVER=user@host ./scripts/deploy.sh
@@ -19,7 +20,7 @@ SERVER="${SERVER:?set SERVER=user@host (or put it in scripts/deploy.env)}"
 DEST="${DEST:-workspace/finance-tracker}"
 
 echo "==> Syncing source to ${SERVER}:${DEST}"
-rsync -az \
+rsync -az --delete \
     --exclude '.git' --exclude 'node_modules' --exclude 'web/node_modules' \
     --exclude 'target' --exclude 'web/dist' --exclude '.claude' --exclude '.env' \
     --exclude 'scripts/deploy.env' \
